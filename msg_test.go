@@ -4425,6 +4425,64 @@ func TestMsg_SetListUnsubscribeOneClick(t *testing.T) {
 			})
 		}
 	})
+	// https://github.com/wneessen/go-mail/security/advisories/GHSA-9gm8-4frm-fcw3
+	t.Run("SetListUnsubscribeOneClick must not inject CRLF", func(t *testing.T) {
+		message := NewMsg()
+		if message == nil {
+			t.Fatal("message is nil")
+		}
+		message.SetListUnsubscribeOneClick("https://example.com/u?id=123",
+			"https://example.com/unsub?uid=123\r\nBcc: <evil@attacker.com",
+			`mailto:toni.tester@example.com`, `https://example.com/unsub?uid=543`)
+		want := `<https://example.com/u?id=123>, <mailto:toni.tester@example.com>, ` +
+			`<https://example.com/unsub?uid=543>`
+		got := message.preformHeader[HeaderListUnsubscribe]
+		if got != want {
+			t.Errorf("failed to set List-Unsubscribe. Expected: %s, got: %s", want, got)
+		}
+	})
+	// https://github.com/wneessen/go-mail/security/advisories/GHSA-9gm8-4frm-fcw3
+	t.Run("SetListUnsubscribeOneClick with different forbidden URI types", func(t *testing.T) {
+		mainURL := "https://example.com/unsub?id=123"
+		tests := []struct {
+			name      string
+			uri       string
+			allowMain bool
+		}{
+			{"crlf injection", "https://example.com/unsub\r\nBcc: victim@example.com", false},
+			{"lf injection", "https://example.com/unsub\nBcc: victim@example.com", false},
+			{"lone cr", "https://example.com/unsub\rBcc: victim@example.com", false},
+			{"bracket breakout", "https://example.com/unsub>\r\nX-Evil: yes\r\n<https://e.com", false},
+			{"javascript scheme", "javascript:alert(1)", false},
+			{"data scheme", "data:text/html,hello", false},
+			{"no scheme", "example.com/unsub", false},
+			{"empty", "", false},
+			{"null byte", "https://example.com/unsub\x00", false},
+			{"bad percent-encoding", "https://example.com/%zz", false},
+			{"space in uri", "https://example.com/a b", true},
+			{"mailto crlf", "mailto:u@example.com?subject=hi\r\nBcc: v@example.com", false},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				message := NewMsg()
+				if message == nil {
+					t.Fatal("message is nil")
+				}
+				message.SetListUnsubscribeOneClick(mainURL, tt.uri)
+				got := message.preformHeader[HeaderListUnsubscribe]
+				if got != "<"+mainURL+">" {
+					t.Errorf("forbidden URI type %q should not be accepted by SetListUnsubscribe, got: %q", tt.uri, got)
+				}
+				message.Reset()
+				message.preformHeader = make(map[Header]string, 0)
+				message.SetListUnsubscribeOneClick(tt.uri)
+				got = message.preformHeader[HeaderListUnsubscribe]
+				if got != "" && !tt.allowMain {
+					t.Errorf("forbidden URI type %q should not be accepted by SetListUnsubscribe, got: %q", tt.uri, got)
+				}
+			})
+		}
+	})
 }
 
 // TestMsg_ListUnsubscribeNotEncoded ensures the List-Unsubscribe URIs are written
