@@ -168,8 +168,9 @@ func (s *session) handleAuth(data string) {
 			return
 		}
 		scram := &testSCRAMSMTP{
-			tlsServer: s.config.IsSCRAMPlus,
-			h:         s.config.HashFunc,
+			tlsServer:  s.config.IsSCRAMPlus,
+			h:          s.config.HashFunc,
+			iterations: s.config.SCRAMIterations,
 		}
 		s.writeLinef("%d ", smtpCodeServerChallenge)
 		scram.handleSCRAMAuth(s.reader, s.writer)
