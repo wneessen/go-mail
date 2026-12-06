@@ -566,10 +566,17 @@ func parseMultiPartHeader(multiPartHeader string) (header string, optional map[s
 //   - An error if any issues occur during the parsing of attachments or embeds; otherwise,
 //     returns nil.
 func parseEMLAttachmentEmbed(contentDisposition []string, multiPart *multipart.Part, msg *Msg) error {
-	cdType, optional := parseMultiPartHeader(contentDisposition[0])
+	cdType, optional, err := mime.ParseMediaType(contentDisposition[0])
 	filename := "generic.attachment"
-	if name, ok := optional["filename"]; ok {
-		filename = strings.Trim(name, `"`)
+	if err == nil {
+		if name, ok := optional["filename"]; ok {
+			filename = name
+		}
+	} else {
+		cdType, optional = parseMultiPartHeader(contentDisposition[0])
+		if name, ok := optional["filename"]; ok {
+			filename = strings.Trim(name, `"`)
+		}
 	}
 
 	var dataReader io.Reader
