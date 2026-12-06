@@ -25,6 +25,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -302,6 +303,16 @@ func TestNewClient(t *testing.T) {
 			{
 				"WithHELO fail with empty hostname", WithHELO(""), nil,
 				true, &ErrInvalidHELO,
+			},
+			{
+				"WithoutEHLO", WithoutEhlo(),
+				func(c *Client) error {
+					if !c.skipEhlo {
+						return fmt.Errorf("failed to set skipEhlo. Want skipEhlo: %t, got: %t", true, c.skipEhlo)
+					}
+					return nil
+				},
+				false, nil,
 			},
 			{
 				"WithTLSPolicy TLSMandatory", WithTLSPolicy(TLSMandatory),
@@ -988,6 +999,77 @@ func TestClient_ServerAddr(t *testing.T) {
 			t.Errorf("failed to get expected server address. Want: %s, got: %s", expected, got)
 		}
 	})
+}
+
+func TestClient_DialWithContext_ServerAddresses(t *testing.T) {
+	tests := []struct {
+		name      string
+		host      string
+		network   string
+		addresses []string
+	}{
+		{"hostname", "smtp.example.org", "tcp", []string{"smtp.example.org:587", "smtp.example.org:25"}},
+		{"IPv4", "127.0.0.1", "tcp", []string{"127.0.0.1:587", "127.0.0.1:25"}},
+		{"IPv6 loopback", "::1", "tcp", []string{"[::1]:587", "[::1]:25"}},
+		{"bracketed IPv6 loopback", "[::1]", "tcp", []string{"[::1]:587", "[::1]:25"}},
+		{"IPv6", "2001:db8::25", "tcp", []string{"[2001:db8::25]:587", "[2001:db8::25]:25"}},
+		{"bracketed IPv6", "[2001:db8::25]", "tcp", []string{"[2001:db8::25]:587", "[2001:db8::25]:25"}},
+		{"IPv6 zone", "fe80::1%eth0", "tcp", []string{"[fe80::1%eth0]:587", "[fe80::1%eth0]:25"}},
+		{"bracketed IPv6 zone", "[fe80::1%eth0]", "tcp", []string{"[fe80::1%eth0]:587", "[fe80::1%eth0]:25"}},
+		{"IPv4-mapped IPv6", "::ffff:192.0.2.1", "tcp", []string{"[::ffff:192.0.2.1]:587", "[::ffff:192.0.2.1]:25"}},
+		{"bracketed IPv4-mapped IPv6", "[::ffff:192.0.2.1]", "tcp", []string{"[::ffff:192.0.2.1]:587", "[::ffff:192.0.2.1]:25"}},
+		{"Unix socket", "unix:///tmp/go-mail.sock", "unix", []string{"/tmp/go-mail.sock"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var addresses []string
+			fake := faker{ReadWriter: struct {
+				io.Reader
+				io.Writer
+			}{
+				strings.NewReader("220 Ready\r\n250 OK\r\n221 Bye\r\n"),
+				io.Discard,
+			}}
+			client, err := NewClient(tt.host, WithTLSPortPolicy(TLSOpportunistic),
+				WithDialContextFunc(func(_ context.Context, network, address string) (net.Conn, error) {
+					addresses = append(addresses, address)
+					if network != tt.network {
+						t.Errorf("dial network mismatch: want %q, got %q", tt.network, network)
+					}
+					if network == "tcp" {
+						if _, _, err := net.SplitHostPort(address); err != nil {
+							return nil, err
+						}
+						if len(addresses) == 1 {
+							return nil, errors.New("primary port unavailable")
+						}
+					}
+					return fake, nil
+				}))
+			if err != nil {
+				t.Fatalf("failed to create new client: %s", err)
+			}
+			if got := client.ServerAddr(); got != tt.addresses[0] {
+				t.Errorf("server address mismatch: want %q, got %q", tt.addresses[0], got)
+			}
+			err = client.DialWithContext(t.Context())
+			if tt.network == "tcp" && client.host != tt.host {
+				t.Errorf("client host mismatch: want %q, got %q", tt.host, client.host)
+			}
+			if client.tlsconfig.ServerName != tt.host {
+				t.Errorf("TLS server name mismatch: want %q, got %q", tt.host, client.tlsconfig.ServerName)
+			}
+			if !slices.Equal(addresses, tt.addresses) {
+				t.Errorf("dial addresses mismatch: want %q, got %q", tt.addresses, addresses)
+			}
+			if err != nil {
+				t.Fatalf("failed to dial: %s", err)
+			}
+			if err = client.Close(); err != nil {
+				t.Errorf("failed to close client: %s", err)
+			}
+		})
+	}
 }
 
 func TestClient_SetTLSPolicy(t *testing.T) {
@@ -2501,12 +2583,30 @@ func TestClient_DialAndSendWithContext(t *testing.T) {
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
 
-		client, err := NewClient(DefaultHost, WithTLSPolicy(NoTLS), WithPort(serverPort))
+		var connectionClosed atomic.Bool
+		dialer := &net.Dialer{}
+		client, err := NewClient(DefaultHost, WithTLSPolicy(NoTLS), WithPort(serverPort),
+			WithDialContextFunc(func(ctx context.Context, network, address string) (net.Conn, error) {
+				connection, dialErr := dialer.DialContext(ctx, network, address)
+				if dialErr != nil {
+					return nil, dialErr
+				}
+				return closeTrackingConn{
+					Conn: connection,
+					onClose: func() {
+						connectionClosed.Store(true)
+					},
+				}, nil
+			}),
+		)
 		if err != nil {
 			t.Fatalf("failed to create new client: %s", err)
 		}
 		if err = client.DialAndSendWithContext(ctxDial, message); err == nil {
 			t.Errorf("client was supposed to fail on dial")
+		}
+		if !connectionClosed.Load() {
+			t.Error("connection was not closed after QUIT failed")
 		}
 	})
 	t.Run("DialAndSendWithContext fail on send", func(t *testing.T) {
@@ -2786,6 +2886,36 @@ func TestClient_auth(t *testing.T) {
 		client, err := NewClient(DefaultHost, WithTLSPolicy(NoTLS), WithPort(serverPort),
 			WithSMTPAuth(SMTPAuthSCRAMSHA256PLUS), WithTLSConfig(&tlsConfig),
 			WithUsername("test"), WithPassword("password"))
+		if err != nil {
+			t.Fatalf("failed to create new client: %s", err)
+		}
+		if err = client.DialWithContext(ctxDial); err == nil {
+			t.Fatalf("client should have failed to connect")
+		}
+	})
+	t.Run("XOAUTH2 on non TLS connection should fail", func(t *testing.T) {
+		ctx := t.Context()
+		PortAdder.Add(1)
+		serverPort := int(TestServerPortBase + PortAdder.Load())
+		featureSet := "250-AUTH XOAUTH2\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
+		go func() {
+			if err := simpleSMTPServer(ctx, t, &serverProps{
+				FeatureSet: featureSet,
+				ListenPort: serverPort,
+			}); err != nil {
+				t.Errorf("failed to start test server: %s", err)
+				return
+			}
+		}()
+		time.Sleep(time.Millisecond * 30)
+
+		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
+		t.Cleanup(cancelDial)
+
+		client, err := NewClient(DefaultHost, WithTLSPolicy(NoTLS), WithPort(serverPort),
+			WithSMTPAuth(SMTPAuthXOAUTH2), WithUsername("test"),
+			WithPassword("password"),
+		)
 		if err != nil {
 			t.Fatalf("failed to create new client: %s", err)
 		}
@@ -3440,6 +3570,95 @@ func TestClient_DialToSMTPClientWithContext(t *testing.T) {
 		}
 		if hr := smtpClient.HelloResponse(); hr != "localhost.localdomain" {
 			t.Errorf(`Hello response mismatch: got %q, expected "localhost.localdomain"`, hr)
+		}
+	})
+	t.Run("dial closes the connection on failure", func(t *testing.T) {
+		tests := []struct {
+			name  string
+			props *serverProps
+			opts  []Option
+		}{
+			{
+				name:  "fail on HELO",
+				props: &serverProps{FailOnHelo: true, FeatureSet: "250 SMTPUTF8"},
+				opts:  []Option{WithTLSPolicy(NoTLS)},
+			},
+			{
+				name:  "want STARTTLS, but server does not support it",
+				props: &serverProps{FeatureSet: "250-8BITMIME\r\n250 SMTPUTF8"},
+				opts:  []Option{WithTLSPolicy(TLSMandatory)},
+			},
+			{
+				name:  "fail on STARTTLS",
+				props: &serverProps{FailOnSTARTTLS: true, FeatureSet: "250-STARTTLS\r\n250 SMTPUTF8"},
+				opts:  []Option{WithTLSPolicy(TLSMandatory)},
+			},
+			{
+				name:  "fail on TLS handshake with untrusted certificate",
+				props: &serverProps{FeatureSet: "250-STARTTLS\r\n250 SMTPUTF8"},
+				opts:  []Option{WithTLSPolicy(TLSMandatory)},
+			},
+			{
+				name:  "server does not support SMTP AUTH",
+				props: &serverProps{FeatureSet: "250-8BITMIME\r\n250 SMTPUTF8"},
+				opts: []Option{
+					WithTLSPolicy(NoTLS), WithSMTPAuth(SMTPAuthPlainNoEnc), WithUsername("test"),
+					WithPassword("password"),
+				},
+			},
+			{
+				name:  "server does not support the SMTP AUTH type",
+				props: &serverProps{FeatureSet: "250-AUTH LOGIN\r\n250 SMTPUTF8"},
+				opts: []Option{
+					WithTLSPolicy(NoTLS), WithSMTPAuth(SMTPAuthPlainNoEnc), WithUsername("test"),
+					WithPassword("password"),
+				},
+			},
+			{
+				name:  "fail on AUTH and QUIT",
+				props: &serverProps{FailOnAuth: true, FailOnQuit: true, FeatureSet: "250-AUTH PLAIN\r\n250 SMTPUTF8"},
+				opts: []Option{
+					WithTLSPolicy(NoTLS), WithSMTPAuth(SMTPAuthPlainNoEnc), WithUsername("test"),
+					WithPassword("password"),
+				},
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				ctx := t.Context()
+				ctxServer, cancelServer := context.WithCancel(ctx)
+				defer cancelServer()
+				PortAdder.Add(1)
+				serverPort := int(TestServerPortBase + PortAdder.Load())
+				tt.props.ListenPort = serverPort
+				tt.props.ClientClosed = make(chan struct{}, 1)
+				go func() {
+					if err := simpleSMTPServer(ctxServer, t, tt.props); err != nil {
+						t.Errorf("failed to start test server: %s", err)
+						return
+					}
+				}()
+				time.Sleep(time.Millisecond * 30)
+				ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
+				t.Cleanup(cancelDial)
+
+				client, err := NewClient(DefaultHost, append([]Option{WithPort(serverPort)}, tt.opts...)...)
+				if err != nil {
+					t.Fatalf("failed to create new client: %s", err)
+				}
+				smtpClient, err := client.DialToSMTPClientWithContext(ctxDial)
+				if err == nil {
+					t.Fatal("connection was supposed to fail, but didn't")
+				}
+				if smtpClient != nil {
+					t.Errorf("expected no SMTP client on failure, got: %v", smtpClient)
+				}
+				select {
+				case <-tt.props.ClientClosed:
+				case <-time.After(time.Second):
+					t.Errorf("connection was not closed after failed dial: %s", err)
+				}
+			})
 		}
 	})
 }
@@ -4545,91 +4764,6 @@ func TestClient_onlinetests(t *testing.T) {
 	})
 }
 
-func TestClient_XOAuth2OnFaker(t *testing.T) {
-	t.Run("Success", func(t *testing.T) {
-		server := []string{
-			"220 Fake server ready ESMTP",
-			"250-fake.server",
-			"250-AUTH LOGIN XOAUTH2",
-			"250 8BITMIME",
-			"235 2.7.0 Accepted",
-			"221 OK",
-		}
-		var wrote strings.Builder
-		var fake faker
-		fake.ReadWriter = struct {
-			io.Reader
-			io.Writer
-		}{
-			strings.NewReader(strings.Join(server, "\r\n")),
-			&wrote,
-		}
-		c, err := NewClient("fake.host",
-			WithDialContextFunc(getFakeDialFunc(fake)),
-			WithTLSPortPolicy(NoTLS),
-			WithSMTPAuth(SMTPAuthXOAUTH2),
-			WithUsername("user"),
-			WithPassword("token"))
-		if err != nil {
-			t.Fatalf("unable to create new client: %v", err)
-		}
-		if err = c.DialWithContext(context.Background()); err != nil {
-			var netErr net.Error
-			if errors.As(err, &netErr) && netErr.Timeout() {
-				t.Skip("failed to connect to the test server due to timeout")
-			}
-			t.Fatalf("unexpected dial error: %v", err)
-		}
-		if err = c.Close(); err != nil {
-			t.Fatalf("disconnect from test server failed: %v", err)
-		}
-		if !strings.Contains(wrote.String(), "AUTH XOAUTH2 dXNlcj11c2VyAWF1dGg9QmVhcmVyIHRva2VuAQE=\r\n") {
-			t.Fatalf("got %q; want AUTH XOAUTH2 dXNlcj11c2VyAWF1dGg9QmVhcmVyIHRva2VuAQE=\r\n", wrote.String())
-		}
-	})
-	t.Run("Unsupported", func(t *testing.T) {
-		server := []string{
-			"220 Fake server ready ESMTP",
-			"250-fake.server",
-			"250-AUTH LOGIN PLAIN",
-			"250 8BITMIME",
-			"221 OK",
-		}
-		var wrote strings.Builder
-		var fake faker
-		fake.ReadWriter = struct {
-			io.Reader
-			io.Writer
-		}{
-			strings.NewReader(strings.Join(server, "\r\n")),
-			&wrote,
-		}
-		c, err := NewClient("fake.host",
-			WithDialContextFunc(getFakeDialFunc(fake)),
-			WithTLSPortPolicy(TLSOpportunistic),
-			WithSMTPAuth(SMTPAuthXOAUTH2))
-		if err != nil {
-			t.Fatalf("unable to create new client: %v", err)
-		}
-		if err = c.DialWithContext(context.Background()); err == nil {
-			t.Fatal("expected dial error got nil")
-		}
-		if !errors.Is(err, ErrXOauth2AuthNotSupported) {
-			t.Fatalf("expected %v; got %v", ErrXOauth2AuthNotSupported, err)
-		}
-		if err = c.Close(); err != nil {
-			t.Fatalf("disconnect from test server failed: %v", err)
-		}
-		client := strings.Split(wrote.String(), "\r\n")
-		if len(client) != 2 {
-			t.Fatalf("unexpected number of client requests got %d; want 2", len(client))
-		}
-		if !strings.HasPrefix(client[0], "EHLO") {
-			t.Fatalf("expected EHLO, got %q", client[0])
-		}
-	})
-}
-
 // getFakeDialFunc returns a DialContextFunc that always returns the given net.Conn without establishing a
 // real network connection.
 func getFakeDialFunc(conn net.Conn) DialContextFunc {
@@ -4649,6 +4783,16 @@ func (f faker) RemoteAddr() net.Addr             { return nil }
 func (f faker) SetDeadline(time.Time) error      { return nil }
 func (f faker) SetReadDeadline(time.Time) error  { return nil }
 func (f faker) SetWriteDeadline(time.Time) error { return nil }
+
+type closeTrackingConn struct {
+	net.Conn
+	onClose func()
+}
+
+func (c closeTrackingConn) Close() error {
+	c.onClose()
+	return c.Conn.Close()
+}
 
 type testSender struct {
 	client *Client
@@ -4747,6 +4891,7 @@ func testingKey(s string) string { return strings.ReplaceAll(s, "TESTING KEY", "
 // serverProps represents the configuration properties for the SMTP server.
 type serverProps struct {
 	BufferMutex     sync.RWMutex
+	ClientClosed    chan struct{}
 	EchoBuffer      io.Writer
 	FailOnAuth      bool
 	FailOnDataInit  bool
@@ -4864,6 +5009,12 @@ func handleTestServerConnection(connection net.Conn, t *testing.T, props *server
 	for {
 		data, err := reader.ReadString('\n')
 		if err != nil {
+			if props.ClientClosed != nil && (errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET)) {
+				select {
+				case props.ClientClosed <- struct{}{}:
+				default:
+				}
+			}
 			break
 		}
 		time.Sleep(time.Millisecond)

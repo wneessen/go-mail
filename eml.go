@@ -545,7 +545,7 @@ func parseMultiPartHeader(multiPartHeader string) (header string, optional map[s
 		optString := strings.TrimLeft(opt, " ")
 		optSplit := strings.SplitN(optString, "=", 2)
 		if len(optSplit) == 2 {
-			optional[optSplit[0]] = optSplit[1]
+			optional[strings.ToLower(optSplit[0])] = optSplit[1]
 		}
 	}
 	return header, optional
@@ -567,12 +567,16 @@ func parseMultiPartHeader(multiPartHeader string) (header string, optional map[s
 //     returns nil.
 func parseEMLAttachmentEmbed(contentDisposition []string, multiPart *multipart.Part, msg *Msg) error {
 	cdType, optional, err := mime.ParseMediaType(contentDisposition[0])
-	if err != nil {
-		return fmt.Errorf("failed to parse content disposition: %w", err)
-	}
 	filename := "generic.attachment"
-	if name, ok := optional["filename"]; ok {
-		filename = name
+	if err == nil {
+		if name, ok := optional["filename"]; ok {
+			filename = name
+		}
+	} else {
+		cdType, optional = parseMultiPartHeader(contentDisposition[0])
+		if name, ok := optional["filename"]; ok {
+			filename = strings.Trim(name, `"`)
+		}
 	}
 
 	var dataReader io.Reader
