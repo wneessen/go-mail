@@ -7,11 +7,13 @@ package mail
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
+	"mime/quotedprintable"
 	"net/mail"
 	"net/textproto"
 	"runtime"
@@ -863,6 +865,141 @@ func TestMsgWriter_writeBody(t *testing.T) {
 		}
 		mw.writeBody(writeFunc, EncodingQP)
 	})
+}
+
+func TestMsgWriter_writeBody_bufferSizes(t *testing.T) {
+	sizes := []int{0, 1, 32*1024 - 1, 32 * 1024, 32*1024 + 1, 100 * 1024}
+	encodings := []Encoding{NoEncoding, EncodingQP, EncodingB64}
+	for _, encoding := range encodings {
+		for _, size := range sizes {
+			t.Run(fmt.Sprintf("%s with %d bytes", encoding, size), func(t *testing.T) {
+				body := testBody(size)
+				buffer := bytes.NewBuffer(nil)
+				mw := &msgWriter{writer: buffer, charset: CharsetUTF8, encoder: getEncoder(encoding)}
+				mw.writeBody(bodyWriteFunc(body), encoding)
+				if mw.err != nil {
+					t.Fatalf("writeBody failed: %s", mw.err)
+				}
+				want := encodeBody(t, body, encoding)
+				if !bytes.Equal(buffer.Bytes(), want) {
+					t.Errorf("writeBody output does not match the encoded body (got %d bytes, want %d bytes)",
+						buffer.Len(), len(want))
+				}
+				if mw.bytesWritten != int64(len(want)) {
+					t.Errorf("expected %d bytes written, got %d", len(want), mw.bytesWritten)
+				}
+			})
+		}
+	}
+	for _, encoding := range encodings {
+		for _, size := range []int{10, 100 * 1024} {
+			t.Run(fmt.Sprintf("%s with %d bytes fails on short write", encoding, size), func(t *testing.T) {
+				mw := &msgWriter{writer: &shortWriter{}, charset: CharsetUTF8, encoder: getEncoder(encoding)}
+				mw.writeBody(bodyWriteFunc(testBody(size)), encoding)
+				if mw.err == nil {
+					t.Fatal("writeBody succeeded, expected error")
+				}
+				if !errors.Is(mw.err, io.ErrShortWrite) {
+					t.Errorf("expected error: %s, got: %s", io.ErrShortWrite, mw.err)
+				}
+				if !strings.HasPrefix(mw.err.Error(), "bodyWriter io.Copy: ") {
+					t.Errorf("expected bodyWriter io.Copy error, got: %s", mw.err)
+				}
+			})
+			t.Run(fmt.Sprintf("%s with %d bytes fails on write after the first buffer", encoding, size),
+				func(t *testing.T) {
+					mw := &msgWriter{
+						writer: &failAfterWriter{limit: 32 * 1024}, charset: CharsetUTF8,
+						encoder: getEncoder(encoding),
+					}
+					mw.writeBody(bodyWriteFunc(testBody(size)), encoding)
+					if size <= 32*1024 {
+						if mw.err != nil {
+							t.Errorf("writeBody failed: %s", mw.err)
+						}
+						return
+					}
+					if mw.err == nil {
+						t.Fatal("writeBody succeeded, expected error")
+					}
+					if !strings.EqualFold(mw.err.Error(), "bodyWriter io.Copy: intentional write failure") {
+						t.Errorf("expected error: bodyWriter io.Copy: intentional write failure, got: %s", mw.err)
+					}
+				})
+		}
+	}
+}
+
+// testBody returns size bytes of text with long lines and non-ASCII characters.
+func testBody(size int) []byte {
+	pattern := []byte("Hello, world! Grüße aus Köln. =?= \t tab\r\nnew line ")
+	body := make([]byte, size)
+	for i := range body {
+		body[i] = pattern[i%len(pattern)]
+	}
+	return body
+}
+
+func bodyWriteFunc(body []byte) func(io.Writer) (int64, error) {
+	return func(w io.Writer) (int64, error) {
+		n, err := w.Write(body)
+		return int64(n), err
+	}
+}
+
+// encodeBody encodes body into one buffer, as writeBody did before it streamed the body.
+func encodeBody(t *testing.T, body []byte, encoding Encoding) []byte {
+	t.Helper()
+	buffer := bytes.NewBuffer(nil)
+	switch encoding {
+	case NoEncoding:
+		buffer.Write(body)
+	case EncodingQP:
+		writer := quotedprintable.NewWriter(buffer)
+		if _, err := writer.Write(body); err != nil {
+			t.Fatalf("failed to encode body: %s", err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatalf("failed to close encoder: %s", err)
+		}
+	case EncodingB64:
+		lineBreaker := base64LineBreaker{out: buffer}
+		writer := base64.NewEncoder(base64.StdEncoding, &lineBreaker)
+		if _, err := writer.Write(body); err != nil {
+			t.Fatalf("failed to encode body: %s", err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatalf("failed to close encoder: %s", err)
+		}
+		if err := lineBreaker.Close(); err != nil {
+			t.Fatalf("failed to close line breaker: %s", err)
+		}
+	}
+	return buffer.Bytes()
+}
+
+// shortWriter writes one byte less than it is given and returns no error.
+type shortWriter struct{}
+
+func (shortWriter) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	return len(p) - 1, nil
+}
+
+// failAfterWriter fails when more than limit bytes are written to it.
+type failAfterWriter struct {
+	limit int
+	n     int
+}
+
+func (w *failAfterWriter) Write(p []byte) (int, error) {
+	if w.n+len(p) > w.limit {
+		return 0, errors.New("intentional write failure")
+	}
+	w.n += len(p)
+	return len(p), nil
 }
 
 func TestMsgWriter_sanitizeFilename(t *testing.T) {

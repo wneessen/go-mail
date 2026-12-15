@@ -573,9 +573,8 @@ func (mw *msgWriter) writeBody(writeFunc func(io.Writer) (int64, error), encodin
 
 // finishBody flushes the body to the writer and adds the written bytes.
 func (mw *msgWriter) finishBody(writeBuffer *bufio.Writer, counter *countingWriter) {
-	_ = writeBuffer.Flush()
-	if counter.err != nil && mw.err == nil {
-		mw.err = fmt.Errorf("bodyWriter io.Copy: %w", counter.err)
+	if err := writeBuffer.Flush(); err != nil && mw.err == nil {
+		mw.err = fmt.Errorf("bodyWriter io.Copy: %w", err)
 	}
 
 	// Since the part writer uses the WriteTo() method, we don't need to add the
@@ -672,6 +671,7 @@ var bodyBufferPool = sync.Pool{
 }
 
 // countingWriter counts the bytes written to writer and keeps its first error.
+// A short write is an io.ErrShortWrite error, as in io.Copy.
 type countingWriter struct {
 	writer io.Writer
 	n      int64
@@ -684,6 +684,9 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 	}
 	n, err := c.writer.Write(p)
 	c.n += int64(n)
+	if err == nil && n < len(p) {
+		err = io.ErrShortWrite
+	}
 	if err != nil {
 		c.err = err
 	}
