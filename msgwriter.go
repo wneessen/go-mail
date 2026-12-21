@@ -473,8 +473,8 @@ func (mw *msgWriter) writeHeader(key Header, values ...string) int {
 	buffer.WriteString(string(key))
 	charLength -= len(key)
 	if len(values) == 0 {
-		buffer.WriteString(":\r\n")
-		return lines + 1
+		// Empty headers are omitted, so no line is written.
+		return 0
 	}
 	buffer.WriteString(": ")
 	charLength -= 2
