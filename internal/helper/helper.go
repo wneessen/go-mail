@@ -18,7 +18,7 @@ var curVersion = runtime.Version()
 // parsing encounters an error. If wantMinorVer is true, the minor version is included in the result.
 func GetGoVersion(wantMinorVer bool) (float64, error) {
 	// Strip out suffixes like -X:nodwarf5
-	versionWithoutExtension := strings.Split(curVersion[2:], "-")[0]
+	versionWithoutExtension, _, _ := strings.Cut(curVersion[2:], "-")
 	parts := strings.Split(versionWithoutExtension, ".")
 	if len(parts) < 2 {
 		return 0, fmt.Errorf("invalid Go version: %s", curVersion)
