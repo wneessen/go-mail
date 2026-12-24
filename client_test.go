@@ -4764,6 +4764,64 @@ func TestClient_onlinetests(t *testing.T) {
 	})
 }
 
+// https://github.com/wneessen/go-mail/issues/691
+func TestOpportunisticAuthConcurrentDataRace(t *testing.T) {
+	ctx := t.Context()
+
+	props := &serverProps{
+		FeatureSet: "250-AUTH CRAM-MD5\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8",
+		IsTLS:      true,
+	}
+
+	dialFunc := func(context.Context, string, string) (net.Conn, error) {
+		clientConn, serverConn := net.Pipe()
+		go func() {
+			defer func() { _ = serverConn.Close() }()
+			_, _ = serverConn.Write([]byte("220 go-mail test server ready ESMTP\r\n"))
+			handleTestServerConnection(serverConn, t, props)
+		}()
+		return clientConn, nil
+	}
+
+	client, err := NewClient(DefaultHost,
+		WithDialContextFunc(dialFunc),
+		WithTLSPolicy(NoTLS),
+		WithUsername("toni"),
+		WithPassword("tester"),
+		WithOpportunisticSMTPAuth(SMTPAuthSCRAMSHA256),
+		WithTimeout(time.Second),
+	)
+	if err != nil {
+		t.Fatalf("failed to create new client: %s", err)
+	}
+
+	const dialers = 4
+	var wg sync.WaitGroup
+	errs := make(chan error, dialers)
+	for range dialers {
+		wg.Go(func() {
+			smtpClient, derr := client.DialToSMTPClientWithContext(ctx)
+			if derr != nil {
+				errs <- derr
+				return
+			}
+			errs <- client.CloseWithSMTPClient(smtpClient)
+		})
+	}
+	wg.Wait()
+	close(errs)
+
+	for err = range errs {
+		if err != nil {
+			t.Errorf("failed to dial and authenticate with opportunistic SMTP auth: %s", err)
+		}
+	}
+	if client.smtpAuthType != SMTPAuthOpportunistic {
+		t.Errorf("client SMTP auth type was mutated during auth, expected: %s, got: %s",
+			SMTPAuthOpportunistic, client.smtpAuthType)
+	}
+}
+
 // getFakeDialFunc returns a DialContextFunc that always returns the given net.Conn without establishing a
 // real network connection.
 func getFakeDialFunc(conn net.Conn) DialContextFunc {
