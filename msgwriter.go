@@ -463,7 +463,7 @@ func (mw *msgWriter) writeString(s string) {
 // are joined and split into words to ensure compliance with the maximum header length
 // (MaxHeaderLength). After processing the header, it is written to the underlying writer.
 //
-// While is is technically permitted to have empty headers, it's recommend to omit them if
+// While it is technically permitted to have empty headers, it's recommended to omit them if
 // no value is present. We follow this recommendation.
 //
 // Parameters:
