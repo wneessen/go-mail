@@ -26,8 +26,7 @@ func (q *testRegistryErrorHandler) HandleError(_, _ string, conn *textproto.Conn
 	if (version >= 1.2511 && version <= 1.26) || version >= 1.2604 {
 		expBytes = []byte(`"\x00\x00\x00\x1a\x00\x00\x00"`)
 	}
-	var tpErr textproto.ProtocolError
-	if errors.As(err, &tpErr) {
+	if tpErr, ok := errors.AsType[textproto.ProtocolError](err); ok {
 		if len(tpErr.Error()) < 16 {
 			return err
 		}

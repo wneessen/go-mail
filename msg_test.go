@@ -8671,8 +8671,7 @@ func TestMsg_HasSendError(t *testing.T) {
 		if message.SendError() == nil {
 			t.Fatal("SendError on failed message delivery should return SendErr")
 		}
-		var sendErr *SendError
-		if !errors.As(message.SendError(), &sendErr) {
+		if _, ok := errors.AsType[*SendError](message.SendError()); !ok {
 			t.Fatal("expected SendError to return a SendError type")
 		}
 	})
