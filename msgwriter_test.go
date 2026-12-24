@@ -775,9 +775,6 @@ func TestMsgWriter_writeHeader(t *testing.T) {
 		if !strings.EqualFold(buffer.String(), "") {
 			t.Errorf("writeHeader failed, expected: %s, got: %s", "", buffer.String())
 		}
-		// The omitted header must not be counted as a written line: callers add
-		// the return value to Msg.headerCount, which signMessage uses to locate
-		// the start of the message body.
 		if lines != 0 {
 			t.Errorf("writeHeader with no values reported %d written lines, want 0", lines)
 		}
