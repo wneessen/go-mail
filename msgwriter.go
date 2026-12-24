@@ -463,19 +463,22 @@ func (mw *msgWriter) writeString(s string) {
 // are joined and split into words to ensure compliance with the maximum header length
 // (MaxHeaderLength). After processing the header, it is written to the underlying writer.
 //
+// While is is technically permitted to have empty headers, it's recommend to omit them if
+// no value is present. We follow this recommendation.
+//
 // Parameters:
 //   - key: The Header key to be written.
 //   - values: A variadic parameter representing the values associated with the header.
 func (mw *msgWriter) writeHeader(key Header, values ...string) int {
+	// Headers with no value are omitted.
+	if len(values) == 0 {
+		return 0
+	}
 	lines := 0
 	buffer := strings.Builder{}
 	charLength := MaxHeaderLength - 2
 	buffer.WriteString(string(key))
 	charLength -= len(key)
-	if len(values) == 0 {
-		// Empty headers are omitted, so no line is written.
-		return 0
-	}
 	buffer.WriteString(": ")
 	charLength -= 2
 
