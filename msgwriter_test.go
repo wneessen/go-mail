@@ -321,6 +321,66 @@ func TestMsgWriter_writeMsg(t *testing.T) {
 	})
 }
 
+func TestMsgWriter_writeMsg_headerCountWithEmptyHeaders(t *testing.T) {
+	render := func(t *testing.T, msg *Msg) (string, int) {
+		t.Helper()
+		buffer := bytes.NewBuffer(nil)
+		mw := &msgWriter{writer: buffer, charset: CharsetUTF8, encoder: getEncoder(EncodingQP)}
+		mw.writeMsg(msg)
+		if mw.err != nil {
+			t.Fatalf("msgwriter failed to write: %s", mw.err)
+		}
+		return buffer.String(), msg.headerCount
+	}
+	skipLines := func(t *testing.T, rendered string, count int) string {
+		t.Helper()
+		for range count {
+			idx := strings.Index(rendered, SingleNewLine)
+			if idx == -1 {
+				t.Fatalf("rendered message has less than %d lines", count)
+			}
+			rendered = rendered[idx+len(SingleNewLine):]
+		}
+		return rendered
+	}
+
+	tests := []struct {
+		name  string
+		empty func(*Msg)
+	}{
+		{"empty generic header", func(m *Msg) { m.SetGenHeader("X-Empty-Header") }},
+		{"empty address header", func(m *Msg) { m.CcIgnoreInvalid("invalid") }},
+		{"multiple empty headers", func(m *Msg) {
+			m.SetGenHeader("X-Empty-Header")
+			m.SetGenHeader("X-Another-Empty-Header")
+			m.CcIgnoreInvalid("invalid")
+			m.ReplyToMailAddress()
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			baseline, baselineCount := render(t, testMessage(t))
+
+			message := testMessage(t)
+			tt.empty(message)
+			rendered, count := render(t, message)
+
+			if strings.Contains(rendered, "Empty-Header:") || strings.Contains(rendered, "Cc:") ||
+				strings.Contains(rendered, "Reply-To:") {
+				t.Errorf("empty headers are expected to be omitted, got: %s", rendered)
+			}
+			if count != baselineCount {
+				t.Errorf("empty headers changed the header count, expected: %d, got: %d", baselineCount, count)
+			}
+			want := skipLines(t, baseline, baselineCount)
+			got := skipLines(t, rendered, count)
+			if got != want {
+				t.Errorf("content after counted header lines does not match\nexpected: %q\ngot:      %q", want, got)
+			}
+		})
+	}
+}
+
 func TestMsgWriter_writePreformattedGenHeader(t *testing.T) {
 	t.Run("message with no preformatted headerset", func(t *testing.T) {
 		buffer := bytes.NewBuffer(nil)
@@ -769,11 +829,14 @@ func TestMsgWriter_writeHeader(t *testing.T) {
 	t.Run("writeHeader with no values", func(t *testing.T) {
 		buffer := bytes.NewBuffer(nil)
 		msgwriter.writer = buffer
-		msgwriter.writeHeader(HeaderMessageID)
+		lines := msgwriter.writeHeader(HeaderMessageID)
 		// While technically it is permitted to have empty headers, it's recommend to omit them if
 		// no value is present. We follow this recommendation.
 		if !strings.EqualFold(buffer.String(), "") {
 			t.Errorf("writeHeader failed, expected: %s, got: %s", "", buffer.String())
+		}
+		if lines != 0 {
+			t.Errorf("writeHeader with no values reported %d written lines, want 0", lines)
 		}
 	})
 	t.Run("writeHeader with very long value", func(t *testing.T) {
