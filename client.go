@@ -1535,14 +1535,15 @@ func (c *Client) auth(client *smtp.Client, isEnc bool) error {
 		}
 
 		authType := c.smtpAuthType
-		if c.smtpAuthType == SMTPAuthOpportunistic {
+		if authType == SMTPAuthOpportunistic {
 			selectedAuth := c.authTypeSelectPreferred(smtpAuthType)
 			if selectedAuth == "" {
-				c.smtpAuthType = SMTPAuthAutoDiscover
+				authType = SMTPAuthAutoDiscover
+			} else {
+				authType = selectedAuth
 			}
-			authType = selectedAuth
 		}
-		if c.smtpAuthType == SMTPAuthAutoDiscover {
+		if authType == SMTPAuthAutoDiscover {
 			discoveredType, err := c.authTypeAutoDiscover(smtpAuthType, isEnc)
 			if err != nil {
 				return err
