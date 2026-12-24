@@ -9,6 +9,6 @@ go 1.26.10
 toolchain go1.27.3
 
 require (
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/text v0.45.0
 )
