@@ -1268,7 +1268,7 @@ func TestClient_SetSSLPort(t *testing.T) {
 
 func TestClient_SetDebugLog(t *testing.T) {
 	ctx := t.Context()
-	featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+	featureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 	server := testserver.New(t, &testserver.Config{FeatureSet: featureSet})
 	serverPort := server.Port()
 
@@ -1744,7 +1744,7 @@ func TestClient_SetAlwaysDKIMSign(t *testing.T) {
 func TestClient_Close(t *testing.T) {
 	t.Run("connect and close the Client", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -1773,7 +1773,7 @@ func TestClient_Close(t *testing.T) {
 	})
 	t.Run("connect and double close the Client", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -1805,7 +1805,7 @@ func TestClient_Close(t *testing.T) {
 	})
 	t.Run("test server will let close fail", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 		server := testserver.New(t, &testserver.Config{
 			FailOnQuit: true,
 			FeatureSet: featureSet,
@@ -1846,7 +1846,7 @@ func TestClient_Close(t *testing.T) {
 
 func TestClient_DialWithContext(t *testing.T) {
 	ctx := t.Context()
-	featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+	featureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 	server := testserver.New(t, &testserver.Config{FeatureSet: featureSet})
 	serverPort := server.Port()
 
@@ -1959,7 +1959,7 @@ func TestClient_DialWithContext(t *testing.T) {
 		}
 	})
 	t.Run("connect should fail on HELO", func(t *testing.T) {
-		failFeatureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		failFeatureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 		server := testserver.New(t, &testserver.Config{
 			FailOnEHLO: true,
 			FailOnHELO: true,
@@ -1982,7 +1982,13 @@ func TestClient_DialWithContext(t *testing.T) {
 		}
 	})
 	t.Run("connect with failing auth", func(t *testing.T) {
-		authFeatureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250-STARTTLS\r\n250 SMTPUTF8"
+		authFeatureSet := testserver.Features(
+			testserver.FeatureAuth("PLAIN"),
+			testserver.Feature8BitMIME,
+			testserver.FeatureDSN,
+			testserver.FeatureSTARTTLS,
+			testserver.FeatureSMTPUTF8,
+		)
 		server := testserver.New(t, &testserver.Config{
 			FailOnAuth: true,
 			FeatureSet: authFeatureSet,
@@ -2002,7 +2008,13 @@ func TestClient_DialWithContext(t *testing.T) {
 		}
 	})
 	t.Run("connect with STARTTLS", func(t *testing.T) {
-		tlsFeatureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250-STARTTLS\r\n250 SMTPUTF8"
+		tlsFeatureSet := testserver.Features(
+			testserver.FeatureAuth("PLAIN"),
+			testserver.Feature8BitMIME,
+			testserver.FeatureDSN,
+			testserver.FeatureSTARTTLS,
+			testserver.FeatureSMTPUTF8,
+		)
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: tlsFeatureSet,
 		})
@@ -2026,7 +2038,13 @@ func TestClient_DialWithContext(t *testing.T) {
 		}
 	})
 	t.Run("connect with STARTTLS Opportunisticly", func(t *testing.T) {
-		tlsFeatureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250-STARTTLS\r\n250 SMTPUTF8"
+		tlsFeatureSet := testserver.Features(
+			testserver.FeatureAuth("PLAIN"),
+			testserver.Feature8BitMIME,
+			testserver.FeatureDSN,
+			testserver.FeatureSTARTTLS,
+			testserver.FeatureSMTPUTF8,
+		)
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: tlsFeatureSet,
 		})
@@ -2050,7 +2068,13 @@ func TestClient_DialWithContext(t *testing.T) {
 		}
 	})
 	t.Run("connect with STARTTLS but fail", func(t *testing.T) {
-		tlsFeatureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250-STARTTLS\r\n250 SMTPUTF8"
+		tlsFeatureSet := testserver.Features(
+			testserver.FeatureAuth("PLAIN"),
+			testserver.Feature8BitMIME,
+			testserver.FeatureDSN,
+			testserver.FeatureSTARTTLS,
+			testserver.FeatureSMTPUTF8,
+		)
 		server := testserver.New(t, &testserver.Config{
 			FailOnSTARTTLS: true,
 			FeatureSet:     tlsFeatureSet,
@@ -2071,7 +2095,7 @@ func TestClient_DialWithContext(t *testing.T) {
 		}
 	})
 	t.Run("want STARTTLS, but server does not support it", func(t *testing.T) {
-		tlsFeatureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		tlsFeatureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: tlsFeatureSet,
 		})
@@ -2091,7 +2115,7 @@ func TestClient_DialWithContext(t *testing.T) {
 		}
 	})
 	t.Run("connect with SSL", func(t *testing.T) {
-		sslFeatureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		sslFeatureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 		server := testserver.New(t, &testserver.Config{
 			SSLListener: true,
 			FeatureSet:  sslFeatureSet,
@@ -2119,7 +2143,7 @@ func TestClient_DialWithContext(t *testing.T) {
 		}
 	})
 	t.Run("dialing a TLS server with no TLS runs into deadlock", func(t *testing.T) {
-		sslFeatureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		sslFeatureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 		server := testserver.New(t, &testserver.Config{
 			SSLListener: true,
 			FeatureSet:  sslFeatureSet,
@@ -2155,7 +2179,7 @@ func TestClient_DialWithContext(t *testing.T) {
 func TestClient_Reset(t *testing.T) {
 	t.Run("reset client", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 		server := testserver.New(t, &testserver.Config{FeatureSet: featureSet})
 		serverPort := server.Port()
 
@@ -2184,7 +2208,7 @@ func TestClient_Reset(t *testing.T) {
 	})
 	t.Run("reset should fail on disconnected client", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 		server := testserver.New(t, &testserver.Config{FeatureSet: featureSet})
 		serverPort := server.Port()
 
@@ -2211,7 +2235,7 @@ func TestClient_Reset(t *testing.T) {
 	})
 	t.Run("reset with server failure", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 		server := testserver.New(t, &testserver.Config{
 			FailOnReset: true,
 			FeatureSet:  featureSet,
@@ -2246,7 +2270,7 @@ func TestClient_Reset(t *testing.T) {
 func TestClient_DialAndSendWithContext(t *testing.T) {
 	message := testMessage(t)
 	t.Run("DialAndSend", func(t *testing.T) {
-		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -2266,7 +2290,7 @@ func TestClient_DialAndSendWithContext(t *testing.T) {
 	})
 	t.Run("DialAndSendWithContext", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -2290,7 +2314,7 @@ func TestClient_DialAndSendWithContext(t *testing.T) {
 	// https://github.com/wneessen/go-mail/commit/4641da450f5e3b3726e01b1cf03c88361cf49c8f
 	t.Run("DialAndSendWithContext with nil messages", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -2313,7 +2337,7 @@ func TestClient_DialAndSendWithContext(t *testing.T) {
 	})
 	t.Run("DialAndSendWithContext fail on dial", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 		server := testserver.New(t, &testserver.Config{
 			FailOnEHLO: true,
 			FailOnHELO: true,
@@ -2334,7 +2358,7 @@ func TestClient_DialAndSendWithContext(t *testing.T) {
 	})
 	t.Run("DialAndSendWithContext fail on close", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 		server := testserver.New(t, &testserver.Config{
 			FailOnQuit: true,
 			FeatureSet: featureSet,
@@ -2372,7 +2396,7 @@ func TestClient_DialAndSendWithContext(t *testing.T) {
 	})
 	t.Run("DialAndSendWithContext fail on send", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 		server := testserver.New(t, &testserver.Config{
 			FailOnDataClose: true,
 			FeatureSet:      featureSet,
@@ -2393,7 +2417,7 @@ func TestClient_DialAndSendWithContext(t *testing.T) {
 	// https://github.com/wneessen/go-mail/issues/380
 	t.Run("concurrent sending via DialAndSendWithContext", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -2421,7 +2445,7 @@ func TestClient_DialAndSendWithContext(t *testing.T) {
 	})
 	// https://github.com/wneessen/go-mail/issues/385
 	t.Run("concurrent sending via DialAndSendWithContext on receiver func", func(t *testing.T) {
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -2477,7 +2501,7 @@ func TestClient_auth(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name+" should succeed", func(t *testing.T) {
 			ctx := t.Context()
-			featureSet := "250-AUTH " + tt.name + "\r\n250-STARTTLS\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+			featureSet := testserver.CommonFeatures(testserver.FeatureAuth(tt.name), testserver.FeatureSTARTTLS)
 			server := testserver.New(t, &testserver.Config{
 				FeatureSet: featureSet,
 			})
@@ -2505,7 +2529,7 @@ func TestClient_auth(t *testing.T) {
 		})
 		t.Run(tt.name+" should fail", func(t *testing.T) {
 			ctx := t.Context()
-			featureSet := "250-AUTH " + tt.name + "\r\n250-STARTTLS\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+			featureSet := testserver.CommonFeatures(testserver.FeatureAuth(tt.name), testserver.FeatureSTARTTLS)
 			server := testserver.New(t, &testserver.Config{
 				FailOnAuth: true,
 				FeatureSet: featureSet,
@@ -2527,7 +2551,13 @@ func TestClient_auth(t *testing.T) {
 		})
 		t.Run(tt.name+" should fail as unspported", func(t *testing.T) {
 			ctx := t.Context()
-			featureSet := "250-AUTH UNKNOWN\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
+			featureSet := testserver.Features(
+				testserver.FeatureAuth("UNKNOWN"),
+				testserver.Feature8BitMIME,
+				testserver.FeatureSTARTTLS,
+				testserver.FeatureDSN,
+				testserver.FeatureSMTPUTF8,
+			)
 			server := testserver.New(t, &testserver.Config{
 				FeatureSet: featureSet,
 			})
@@ -2549,7 +2579,12 @@ func TestClient_auth(t *testing.T) {
 	}
 	t.Run("auth is not supported at all", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.Features(
+			testserver.Feature8BitMIME,
+			testserver.FeatureSTARTTLS,
+			testserver.FeatureDSN,
+			testserver.FeatureSMTPUTF8,
+		)
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -2570,7 +2605,13 @@ func TestClient_auth(t *testing.T) {
 	})
 	t.Run("SCRAM-X-PLUS on non TLS connection should fail", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH SCRAM-SHA-256-PLUS\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.Features(
+			testserver.FeatureAuth("SCRAM-SHA-256-PLUS"),
+			testserver.Feature8BitMIME,
+			testserver.FeatureSTARTTLS,
+			testserver.FeatureDSN,
+			testserver.FeatureSMTPUTF8,
+		)
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -2591,7 +2632,13 @@ func TestClient_auth(t *testing.T) {
 	})
 	t.Run("XOAUTH2 on non TLS connection should fail", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH XOAUTH2\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.Features(
+			testserver.FeatureAuth("XOAUTH2"),
+			testserver.Feature8BitMIME,
+			testserver.FeatureSTARTTLS,
+			testserver.FeatureDSN,
+			testserver.FeatureSMTPUTF8,
+		)
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -2613,7 +2660,13 @@ func TestClient_auth(t *testing.T) {
 	})
 	t.Run("unknown auth type should fail", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH UNKNOWN\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.Features(
+			testserver.FeatureAuth("UNKNOWN"),
+			testserver.Feature8BitMIME,
+			testserver.FeatureSTARTTLS,
+			testserver.FeatureDSN,
+			testserver.FeatureSMTPUTF8,
+		)
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -2635,7 +2688,13 @@ func TestClient_auth(t *testing.T) {
 	// https://github.com/wneessen/go-mail/issues/428
 	t.Run("auth with custom auth type should succeed", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH CUSTOM\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.Features(
+			testserver.FeatureAuth("CUSTOM"),
+			testserver.Feature8BitMIME,
+			testserver.FeatureSTARTTLS,
+			testserver.FeatureDSN,
+			testserver.FeatureSMTPUTF8,
+		)
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -2661,7 +2720,13 @@ func TestClient_auth(t *testing.T) {
 	// https://github.com/wneessen/go-mail/issues/428
 	t.Run("auth with custom auth type should fail", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH UNKNOWN\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.Features(
+			testserver.FeatureAuth("UNKNOWN"),
+			testserver.Feature8BitMIME,
+			testserver.FeatureSTARTTLS,
+			testserver.FeatureDSN,
+			testserver.FeatureSMTPUTF8,
+		)
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -2683,7 +2748,13 @@ func TestClient_auth(t *testing.T) {
 	// https://github.com/wneessen/go-mail/issues/428
 	t.Run("auth with custom auth type overridden by SetCustomAuth", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH CUSTOM\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.Features(
+			testserver.FeatureAuth("CUSTOM"),
+			testserver.Feature8BitMIME,
+			testserver.FeatureSTARTTLS,
+			testserver.FeatureDSN,
+			testserver.FeatureSMTPUTF8,
+		)
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -2708,7 +2779,13 @@ func TestClient_auth(t *testing.T) {
 	})
 	t.Run("auth with opportunistic SMTP auth", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH GSSAPI NTLM\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.Features(
+			testserver.FeatureAuth("GSSAPI", "NTLM"),
+			testserver.Feature8BitMIME,
+			testserver.FeatureSTARTTLS,
+			testserver.FeatureDSN,
+			testserver.FeatureSMTPUTF8,
+		)
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -2736,7 +2813,13 @@ func TestClient_auth(t *testing.T) {
 	})
 	t.Run("auth with opportunistic SMTP auth falls back to autodiscover", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH GSSAPI NTLM\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.Features(
+			testserver.FeatureAuth("GSSAPI", "NTLM"),
+			testserver.Feature8BitMIME,
+			testserver.FeatureSTARTTLS,
+			testserver.FeatureDSN,
+			testserver.FeatureSMTPUTF8,
+		)
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -2764,7 +2847,13 @@ func TestClient_auth(t *testing.T) {
 	})
 	t.Run("auth with opportunistic SMTP auth on non-enc auth modes works", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH NTLM LOGIN PLAIN\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.Features(
+			testserver.FeatureAuth("NTLM", "LOGIN", "PLAIN"),
+			testserver.Feature8BitMIME,
+			testserver.FeatureSTARTTLS,
+			testserver.FeatureDSN,
+			testserver.FeatureSMTPUTF8,
+		)
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -2914,7 +3003,7 @@ func TestClient_Send(t *testing.T) {
 	message := testMessage(t)
 	t.Run("connect and send email", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -2946,7 +3035,7 @@ func TestClient_Send(t *testing.T) {
 	// https://github.com/wneessen/go-mail/commit/4641da450f5e3b3726e01b1cf03c88361cf49c8f
 	t.Run("connect and try to send email but message is nil", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -2993,7 +3082,7 @@ func TestClient_Send(t *testing.T) {
 	})
 	t.Run("concurrent sending on a single client connection", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -3047,7 +3136,7 @@ func TestClient_Send(t *testing.T) {
 func TestClient_DialToSMTPClientWithContext(t *testing.T) {
 	t.Run("establish a new client connection", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -3114,7 +3203,7 @@ func TestClient_DialToSMTPClientWithContext(t *testing.T) {
 	})
 	t.Run("dial to Unix domain socket", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 			UnixSocket: true,
@@ -3164,44 +3253,63 @@ func TestClient_DialToSMTPClientWithContext(t *testing.T) {
 			opts  []Option
 		}{
 			{
-				name:  "fail on HELO",
-				props: &testserver.Config{FailOnEHLO: true, FailOnHELO: true, FeatureSet: "250 SMTPUTF8"},
-				opts:  []Option{WithTLSPolicy(NoTLS)},
+				name: "fail on HELO",
+				props: &testserver.Config{
+					FailOnEHLO: true,
+					FailOnHELO: true,
+					FeatureSet: testserver.Features(testserver.FeatureSMTPUTF8),
+				},
+				opts: []Option{WithTLSPolicy(NoTLS)},
 			},
 			{
-				name:  "want STARTTLS, but server does not support it",
-				props: &testserver.Config{FeatureSet: "250-8BITMIME\r\n250 SMTPUTF8"},
-				opts:  []Option{WithTLSPolicy(TLSMandatory)},
+				name: "want STARTTLS, but server does not support it",
+				props: &testserver.Config{
+					FeatureSet: testserver.Features(testserver.Feature8BitMIME, testserver.FeatureSMTPUTF8),
+				},
+				opts: []Option{WithTLSPolicy(TLSMandatory)},
 			},
 			{
-				name:  "fail on STARTTLS",
-				props: &testserver.Config{FailOnSTARTTLS: true, FeatureSet: "250-STARTTLS\r\n250 SMTPUTF8"},
-				opts:  []Option{WithTLSPolicy(TLSMandatory)},
+				name: "fail on STARTTLS",
+				props: &testserver.Config{
+					FailOnSTARTTLS: true,
+					FeatureSet:     testserver.Features(testserver.FeatureSTARTTLS, testserver.FeatureSMTPUTF8),
+				},
+				opts: []Option{WithTLSPolicy(TLSMandatory)},
 			},
 			{
-				name:  "fail on TLS handshake with untrusted certificate",
-				props: &testserver.Config{FeatureSet: "250-STARTTLS\r\n250 SMTPUTF8"},
-				opts:  []Option{WithTLSPolicy(TLSMandatory)},
+				name: "fail on TLS handshake with untrusted certificate",
+				props: &testserver.Config{
+					FeatureSet: testserver.Features(testserver.FeatureSTARTTLS, testserver.FeatureSMTPUTF8),
+				},
+				opts: []Option{WithTLSPolicy(TLSMandatory)},
 			},
 			{
-				name:  "server does not support SMTP AUTH",
-				props: &testserver.Config{FeatureSet: "250-8BITMIME\r\n250 SMTPUTF8"},
+				name: "server does not support SMTP AUTH",
+				props: &testserver.Config{
+					FeatureSet: testserver.Features(testserver.Feature8BitMIME, testserver.FeatureSMTPUTF8),
+				},
 				opts: []Option{
 					WithTLSPolicy(NoTLS), WithSMTPAuth(SMTPAuthPlainNoEnc), WithUsername("test"),
 					WithPassword("password"),
 				},
 			},
 			{
-				name:  "server does not support the SMTP AUTH type",
-				props: &testserver.Config{FeatureSet: "250-AUTH LOGIN\r\n250 SMTPUTF8"},
+				name: "server does not support the SMTP AUTH type",
+				props: &testserver.Config{
+					FeatureSet: testserver.Features(testserver.FeatureAuth("LOGIN"), testserver.FeatureSMTPUTF8),
+				},
 				opts: []Option{
 					WithTLSPolicy(NoTLS), WithSMTPAuth(SMTPAuthPlainNoEnc), WithUsername("test"),
 					WithPassword("password"),
 				},
 			},
 			{
-				name:  "fail on AUTH and QUIT",
-				props: &testserver.Config{FailOnAuth: true, FailOnQuit: true, FeatureSet: "250-AUTH PLAIN\r\n250 SMTPUTF8"},
+				name: "fail on AUTH and QUIT",
+				props: &testserver.Config{
+					FailOnAuth: true,
+					FailOnQuit: true,
+					FeatureSet: testserver.Features(testserver.FeatureAuth("PLAIN"), testserver.FeatureSMTPUTF8),
+				},
 				opts: []Option{
 					WithTLSPolicy(NoTLS), WithSMTPAuth(SMTPAuthPlainNoEnc), WithUsername("test"),
 					WithPassword("password"),
@@ -3241,7 +3349,7 @@ func TestClient_DialToSMTPClientWithContext(t *testing.T) {
 func TestClient_sendSingleMsg(t *testing.T) {
 	t.Run("connect and send email", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -3274,7 +3382,7 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("server does not support 8BITMIME", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.Features(testserver.FeatureDSN, testserver.FeatureSMTPUTF8)
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -3308,7 +3416,7 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("fail on invalid sender address", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -3351,7 +3459,7 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("fail with no sender address", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -3392,7 +3500,7 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("fail with no recipient addresses", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -3433,7 +3541,7 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("connect and send email with DSN", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 			SupportDSN: true,
@@ -3467,7 +3575,7 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("connect and send email but fail on reset", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FailOnReset: true,
 			FeatureSet:  featureSet,
@@ -3508,7 +3616,7 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("RSET is failing but we skip it with noRset", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FailOnReset: true,
 			FeatureSet:  featureSet,
@@ -3543,7 +3651,7 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("connect and send email but with mix of valid and invalid rcpts", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FailOnReset: true,
 			FeatureSet:  featureSet,
@@ -3585,7 +3693,7 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("connect and send email but fail on mail to and reset", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FailOnMailFrom: true,
 			FailOnReset:    true,
@@ -3627,7 +3735,7 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("connect and send email but fail on data init", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FailOnDataInit: true,
 			FeatureSet:     featureSet,
@@ -3668,7 +3776,7 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("connect and send email but fail on data close", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FailOnDataClose: true,
 			FeatureSet:      featureSet,
@@ -3709,7 +3817,7 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("error code and enhanced status code support", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-ENHANCEDSTATUSCODES\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures(testserver.FeatureEnhancedStatusCodes)
 		server := testserver.New(t, &testserver.Config{
 			FailOnMailFrom: true,
 			FeatureSet:     featureSet,
@@ -3753,7 +3861,7 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("DKIM signed message", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-ENHANCEDSTATUSCODES\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures(testserver.FeatureEnhancedStatusCodes)
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -3841,7 +3949,7 @@ func TestNewClientNewVersionsOnly(t *testing.T) {
 
 func TestClient_DialWithContextNewVersionsOnly(t *testing.T) {
 	ctx := t.Context()
-	featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+	featureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 	server := testserver.New(t, &testserver.Config{FeatureSet: featureSet})
 	serverPort := server.Port()
 	t.Run("connect with full debug logging and auth logging", func(t *testing.T) {
@@ -3891,7 +3999,7 @@ func TestClient_SendWithSMTPClient(t *testing.T) {
 
 	t.Run("sending with normal client should succeed", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 		server := testserver.New(t, &testserver.Config{FeatureSet: featureSet})
 		serverPort := server.Port()
 
@@ -3920,7 +4028,7 @@ func TestClient_SendWithSMTPClient(t *testing.T) {
 	})
 	t.Run("sending should return a send error on connection test", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures(testserver.FeatureAuth("PLAIN"))
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 			FailOnNoop: true,
@@ -3964,7 +4072,7 @@ func TestClient_SendWithSMTPClient(t *testing.T) {
 func TestClient_checkConn(t *testing.T) {
 	t.Run("connection is alive", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -3995,7 +4103,7 @@ func TestClient_checkConn(t *testing.T) {
 	})
 	t.Run("connection should fail on noop", func(t *testing.T) {
 		ctx := t.Context()
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FailOnNoop: true,
 			FeatureSet: featureSet,
@@ -4194,7 +4302,7 @@ func TestOpportunisticAuthConcurrentDataRace(t *testing.T) {
 	ctx := t.Context()
 
 	server := testserver.New(t, &testserver.Config{
-		FeatureSet: "250-AUTH CRAM-MD5\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8",
+		FeatureSet: testserver.CommonFeatures(testserver.FeatureAuth("CRAM-MD5")),
 	})
 
 	client, err := NewClient(DefaultHost,

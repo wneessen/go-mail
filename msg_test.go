@@ -2370,7 +2370,7 @@ func TestMsg_IsDelivered(t *testing.T) {
 		}
 	})
 	t.Run("IsDelivered on sent message", func(t *testing.T) {
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -2400,7 +2400,7 @@ func TestMsg_IsDelivered(t *testing.T) {
 		}
 	})
 	t.Run("IsDelivered on failed message delivery (DATA close)", func(t *testing.T) {
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FailOnDataClose: true,
 			FeatureSet:      featureSet,
@@ -2421,7 +2421,7 @@ func TestMsg_IsDelivered(t *testing.T) {
 		}
 	})
 	t.Run("IsDelivered on failed message delivery (final RESET)", func(t *testing.T) {
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FailOnReset: true,
 			FeatureSet:  featureSet,
@@ -4099,7 +4099,7 @@ func TestMsg_GetBoundary(t *testing.T) {
 }
 
 func TestMsg_ServerResponse(t *testing.T) {
-	featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+	featureSet := testserver.CommonFeatures()
 	server := testserver.New(t, &testserver.Config{
 		FeatureSet: featureSet,
 	})
@@ -8536,7 +8536,7 @@ func TestMsg_HasSendError(t *testing.T) {
 		}
 	})
 	t.Run("HasSendError on sent message", func(t *testing.T) {
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
 		})
@@ -8566,7 +8566,7 @@ func TestMsg_HasSendError(t *testing.T) {
 		}
 	})
 	t.Run("HasSendError on failed message delivery", func(t *testing.T) {
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FailOnDataClose: true,
 			FeatureSet:      featureSet,
@@ -8587,7 +8587,7 @@ func TestMsg_HasSendError(t *testing.T) {
 		}
 	})
 	t.Run("HasSendError on failed message with SendError", func(t *testing.T) {
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FailOnDataClose: true,
 			FeatureSet:      featureSet,
@@ -8614,7 +8614,7 @@ func TestMsg_HasSendError(t *testing.T) {
 		}
 	})
 	t.Run("HasSendError with SendErrorIsTemp", func(t *testing.T) {
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FailOnDataClose: true,
 			FeatureSet:      featureSet,
@@ -8638,7 +8638,7 @@ func TestMsg_HasSendError(t *testing.T) {
 		}
 	})
 	t.Run("HasSendError with SendErrorIsTemp on temp error", func(t *testing.T) {
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FailTemp:   true,
 			FeatureSet: featureSet,
@@ -8662,7 +8662,7 @@ func TestMsg_HasSendError(t *testing.T) {
 		}
 	})
 	t.Run("HasSendError with not a SendErr", func(t *testing.T) {
-		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures()
 		server := testserver.New(t, &testserver.Config{
 			FailTemp:   true,
 			FeatureSet: featureSet,

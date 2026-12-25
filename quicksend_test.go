@@ -72,7 +72,13 @@ func TestQuickSend(t *testing.T) {
 	sender := TestSenderValid
 	rcpts := []string{TestRcptValid}
 	t.Run("QuickSend with authentication and TLS", func(t *testing.T) {
-		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250-STARTTLS\r\n250 SMTPUTF8"
+		featureSet := testserver.Features(
+			testserver.FeatureAuth("PLAIN"),
+			testserver.Feature8BitMIME,
+			testserver.FeatureDSN,
+			testserver.FeatureSTARTTLS,
+			testserver.FeatureSMTPUTF8,
+		)
 		echoBuffer := bytes.NewBuffer(nil)
 		props := &testserver.Config{
 			EchoBuffer: echoBuffer,
@@ -109,7 +115,13 @@ func TestQuickSend(t *testing.T) {
 		props.BufferMutex.RUnlock()
 	})
 	t.Run("QuickSend with authentication and TLS and multiple receipients", func(t *testing.T) {
-		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250-STARTTLS\r\n250 SMTPUTF8"
+		featureSet := testserver.Features(
+			testserver.FeatureAuth("PLAIN"),
+			testserver.Feature8BitMIME,
+			testserver.FeatureDSN,
+			testserver.FeatureSTARTTLS,
+			testserver.FeatureSMTPUTF8,
+		)
 		echoBuffer := bytes.NewBuffer(nil)
 		props := &testserver.Config{
 			EchoBuffer: echoBuffer,
@@ -149,7 +161,13 @@ func TestQuickSend(t *testing.T) {
 		props.BufferMutex.RUnlock()
 	})
 	t.Run("QuickSend uses stronged authentication method", func(t *testing.T) {
-		featureSet := "250-AUTH PLAIN CRAM-MD5 SCRAM-SHA-256-PLUS SCRAM-SHA-256\r\n250-8BITMIME\r\n250-DSN\r\n250-STARTTLS\r\n250 SMTPUTF8"
+		featureSet := testserver.Features(
+			testserver.FeatureAuth("PLAIN", "CRAM-MD5", "SCRAM-SHA-256-PLUS", "SCRAM-SHA-256"),
+			testserver.Feature8BitMIME,
+			testserver.FeatureDSN,
+			testserver.FeatureSTARTTLS,
+			testserver.FeatureSMTPUTF8,
+		)
 		echoBuffer := bytes.NewBuffer(nil)
 		props := &testserver.Config{
 			EchoBuffer: echoBuffer,
@@ -182,7 +200,9 @@ func TestQuickSend(t *testing.T) {
 		}
 	})
 	t.Run("QuickSend uses stronged authentication method without TLS", func(t *testing.T) {
-		featureSet := "250-AUTH PLAIN CRAM-MD5 SCRAM-SHA-256-PLUS SCRAM-SHA-256\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures(
+			testserver.FeatureAuth("PLAIN", "CRAM-MD5", "SCRAM-SHA-256-PLUS", "SCRAM-SHA-256"),
+		)
 		echoBuffer := bytes.NewBuffer(nil)
 		props := &testserver.Config{
 			EchoBuffer: echoBuffer,
@@ -215,7 +235,9 @@ func TestQuickSend(t *testing.T) {
 		}
 	})
 	t.Run("QuickSend fails during DialAndSend", func(t *testing.T) {
-		featureSet := "250-AUTH PLAIN CRAM-MD5 SCRAM-SHA-256-PLUS SCRAM-SHA-256\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
+		featureSet := testserver.CommonFeatures(
+			testserver.FeatureAuth("PLAIN", "CRAM-MD5", "SCRAM-SHA-256-PLUS", "SCRAM-SHA-256"),
+		)
 		props := &testserver.Config{
 			FailOnMailFrom: true,
 			FeatureSet:     featureSet,
