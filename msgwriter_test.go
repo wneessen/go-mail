@@ -1089,7 +1089,7 @@ func TestMsgWriter_writeBody(t *testing.T) {
 
 func TestMsgWriter_writeBody_bufferSizes(t *testing.T) {
 	sizes := []int{0, 1, 32*1024 - 1, 32 * 1024, 32*1024 + 1, 100 * 1024}
-	encodings := []Encoding{NoEncoding, EncodingQP, EncodingB64}
+	encodings := []Encoding{NoEncoding, EncodingUSASCII, EncodingQP, EncodingB64, testUnknownEncoding}
 	for _, encoding := range encodings {
 		for _, size := range sizes {
 			t.Run(fmt.Sprintf("%s with %d bytes", encoding, size), func(t *testing.T) {
@@ -1150,6 +1150,9 @@ func TestMsgWriter_writeBody_bufferSizes(t *testing.T) {
 	}
 }
 
+// testUnknownEncoding is an Encoding that writeBody does not know. It is written as quoted-printable.
+const testUnknownEncoding Encoding = "x-unknown"
+
 // testBody returns size bytes of text with long lines and non-ASCII characters.
 func testBody(size int) []byte {
 	pattern := []byte("Hello, world! Grüße aus Köln. =?= \t tab\r\nnew line ")
@@ -1172,9 +1175,9 @@ func encodeBody(t *testing.T, body []byte, encoding Encoding) []byte {
 	t.Helper()
 	buffer := bytes.NewBuffer(nil)
 	switch encoding {
-	case NoEncoding:
+	case NoEncoding, EncodingUSASCII:
 		buffer.Write(body)
-	case EncodingQP:
+	case EncodingQP, testUnknownEncoding:
 		writer := quotedprintable.NewWriter(buffer)
 		if _, err := writer.Write(body); err != nil {
 			t.Fatalf("failed to encode body: %s", err)
