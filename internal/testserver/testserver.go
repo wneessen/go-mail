@@ -85,6 +85,14 @@ type Config struct {
 	// FailOnHELO makes the server fail on the HELO command.
 	FailOnHELO bool
 
+	// CloseAfterEHLO makes the server close the connection right after its reply to the
+	// EHLO command, whatever the reply was.
+	CloseAfterEHLO bool
+
+	// CloseAfterHELO makes the server close the connection right after its reply to the
+	// HELO command, whatever the reply was.
+	CloseAfterHELO bool
+
 	// FailOnMailFrom makes the server fail on the MAIL FROM command.
 	FailOnMailFrom bool
 

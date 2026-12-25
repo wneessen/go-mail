@@ -54,8 +54,10 @@ func (s *session) handleCommand(data string) bool {
 	switch {
 	case strings.HasPrefix(data, "HELO"):
 		s.handleHello(data, "HELO", s.config.FailOnHELO)
+		return !s.config.CloseAfterHELO
 	case strings.HasPrefix(data, "EHLO"):
 		s.handleHello(data, "EHLO", s.config.FailOnEHLO)
+		return !s.config.CloseAfterEHLO
 	case strings.HasPrefix(data, "MAIL FROM:"):
 		s.handleMailFrom(data)
 	case strings.HasPrefix(data, "RCPT TO:"):
