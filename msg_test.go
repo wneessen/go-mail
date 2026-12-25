@@ -7821,6 +7821,38 @@ func TestMsg_WriteTo(t *testing.T) {
 			t.Error("expected message to be S/MIME signature attachment in mail body")
 		}
 	})
+	t.Run("WriteTo with unfoldable header word on multipart message fails", func(t *testing.T) {
+		// A preset boundary makes startMP call SetBoundary, which must not clear the header error.
+		message := testMessage(t)
+		message.SetBoundary("testboundary")
+		message.Subject(strings.Repeat("a", maxHeaderLineOctets))
+		if err := message.AttachReader("attachment.txt", strings.NewReader("attachment")); err != nil {
+			t.Fatalf("failed to attach reader: %s", err)
+		}
+		buffer := bytes.NewBuffer(nil)
+		if _, err := message.WriteTo(buffer); err == nil {
+			t.Error("expected WriteTo to fail on unfoldable header word in multipart message")
+		}
+	})
+	t.Run("WriteTo with unfoldable header word and S/MIME signing fails", func(t *testing.T) {
+		keypair, err := getDummyKeyPairTLS()
+		if err != nil {
+			t.Fatalf("failed to get dummy key material: %s", err)
+		}
+		message := testMessage(t)
+		message.Subject(strings.Repeat("a", maxHeaderLineOctets))
+		if err = message.SignWithTLSCertificate(keypair); err != nil {
+			t.Fatalf("failed to initialize S/MIME signing: %s", err)
+		}
+		buffer := bytes.NewBuffer(nil)
+		_, err = message.WriteTo(buffer)
+		if err == nil {
+			t.Fatal("expected WriteTo to fail on unfoldable header word in S/MIME signed message")
+		}
+		if !strings.Contains(err.Error(), "cannot be folded") {
+			t.Errorf("expected unfoldable header error, got: %s", err)
+		}
+	})
 	t.Run("WriteTo with S/MIME signing on multipart/alternative message", func(t *testing.T) {
 		keypair, err := getDummyKeyPairTLS()
 		if err != nil {

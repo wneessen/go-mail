@@ -881,6 +881,16 @@ func TestMsgWriter_writeHeader(t *testing.T) {
 		}
 		msgwriter.err = nil
 	})
+	t.Run("writeHeader with unfoldable word keeps an earlier error", func(t *testing.T) {
+		earlierErr := errors.New("earlier error")
+		msgwriter.writer = bytes.NewBuffer(nil)
+		msgwriter.err = earlierErr
+		msgwriter.writeHeader(HeaderSubject, strings.Repeat("a", maxHeaderLineOctets))
+		if !errors.Is(msgwriter.err, earlierErr) {
+			t.Errorf("writeHeader replaced the earlier error, got: %s", msgwriter.err)
+		}
+		msgwriter.err = nil
+	})
 }
 
 func TestMsgWriter_writeBody(t *testing.T) {
