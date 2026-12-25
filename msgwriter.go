@@ -362,7 +362,11 @@ func (mw *msgWriter) addFiles(files []*File, isAttachment bool) {
 				encodeMIMEParam("name", mw.charset.String(), sanitizeFilename(file.Name))))
 		}
 
-		if _, ok := file.getHeader(HeaderContentTransferEnc); !ok {
+		if enc, ok := file.getHeader(HeaderContentTransferEnc); ok {
+			if trimmed := strings.ToLower(strings.TrimSpace(enc)); trimmed != "" {
+				encoding = Encoding(trimmed)
+			}
+		} else {
 			if file.Enc != "" {
 				encoding = file.Enc
 			}
