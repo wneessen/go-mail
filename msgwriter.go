@@ -36,6 +36,10 @@ const (
 	//   - https://datatracker.ietf.org/doc/html/rfc2047
 	MaxBodyLength = 76
 
+	// maxHeaderLineOctets is the maximum length of a header line in octets, excluding the
+	// trailing CRLF, as required by RFC 5322 section 2.1.1.
+	maxHeaderLineOctets = 998
+
 	// SingleNewLine represents a single newline character sequence ("\r\n").
 	//
 	// This constant can be used by the msgWriter to issue a carriage return when writing mail content.
@@ -484,6 +488,16 @@ func (mw *msgWriter) writeHeader(key Header, values ...string) int {
 
 	fullValueStr := strings.Join(values, ", ")
 	words := strings.Split(fullValueStr, " ")
+	for _, val := range words {
+		// A single word longer than the line limit minus the folding indent cannot be
+		// folded at a space, so writing it would emit a line that violates RFC 5322
+		// section 2.1.1. Fail instead of generating an invalid message.
+		if len(val) > maxHeaderLineOctets-1 {
+			mw.err = fmt.Errorf("header %s contains a word of %d octets that cannot be folded "+
+				"within the %d octet line limit of RFC 5322", key, len(val), maxHeaderLineOctets)
+			return 0
+		}
+	}
 	for i, val := range words {
 		if charLength-len(val) <= 1 {
 			buffer.WriteString(fmt.Sprintf("%s ", SingleNewLine))

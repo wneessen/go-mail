@@ -848,6 +848,39 @@ func TestMsgWriter_writeHeader(t *testing.T) {
 			t.Errorf("writeHeader failed, expected: %s, got: %s", want, buffer.String())
 		}
 	})
+	t.Run("writeHeader with word at the RFC 5322 line limit", func(t *testing.T) {
+		buffer := bytes.NewBuffer(nil)
+		msgwriter.writer = buffer
+		msgwriter.err = nil
+		lines := msgwriter.writeHeader(HeaderSubject, strings.Repeat("a", maxHeaderLineOctets-1))
+		if msgwriter.err != nil {
+			t.Errorf("writeHeader failed: %s", msgwriter.err)
+		}
+		want := "Subject:\r\n " + strings.Repeat("a", maxHeaderLineOctets-1) + "\r\n"
+		if buffer.String() != want {
+			t.Errorf("writeHeader failed, expected a folded %d octet line, got %d bytes",
+				maxHeaderLineOctets, buffer.Len())
+		}
+		if lines != 2 {
+			t.Errorf("writeHeader reported %d written lines, want 2", lines)
+		}
+	})
+	t.Run("writeHeader with word exceeding the RFC 5322 line limit", func(t *testing.T) {
+		buffer := bytes.NewBuffer(nil)
+		msgwriter.writer = buffer
+		msgwriter.err = nil
+		lines := msgwriter.writeHeader(HeaderSubject, strings.Repeat("a", maxHeaderLineOctets))
+		if msgwriter.err == nil {
+			t.Errorf("writeHeader succeeded, expected error for unfoldable word")
+		}
+		if buffer.Len() != 0 {
+			t.Errorf("writeHeader wrote %d bytes, expected none", buffer.Len())
+		}
+		if lines != 0 {
+			t.Errorf("writeHeader reported %d written lines, want 0", lines)
+		}
+		msgwriter.err = nil
+	})
 }
 
 func TestMsgWriter_writeBody(t *testing.T) {
