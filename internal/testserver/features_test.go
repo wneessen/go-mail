@@ -73,6 +73,28 @@ func TestFeatures(t *testing.T) {
 	}
 }
 
+func TestCommonFeatures(t *testing.T) {
+	tests := []struct {
+		name  string
+		extra []Feature
+		want  string
+	}{
+		{"without extra features", nil, "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"},
+		{
+			"extra features come first",
+			[]Feature{FeatureAuth("PLAIN"), FeatureSTARTTLS},
+			"250-AUTH PLAIN\r\n250-STARTTLS\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := CommonFeatures(tt.extra...); got != tt.want {
+				t.Errorf("expected %q, got: %q", tt.want, got)
+			}
+		})
+	}
+}
+
 func TestFeatures_EHLO(t *testing.T) {
 	t.Run("server sends the features in its EHLO reply", func(t *testing.T) {
 		server := New(t, &Config{FeatureSet: Features(FeatureDSN, FeatureSize(1024), FeatureSTARTTLS)})

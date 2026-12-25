@@ -6,6 +6,7 @@ package testserver
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -53,4 +54,13 @@ func Features(features ...Feature) string {
 	}
 	lines[last] = fmt.Sprintf("%d %s", smtpCodeOkay, features[last])
 	return strings.Join(lines, "\r\n")
+}
+
+// commonFeatures are the extensions most tests need.
+var commonFeatures = []Feature{Feature8BitMIME, FeatureDSN, FeatureSMTPUTF8}
+
+// CommonFeatures returns the extension lines in an EHLO reply for the given features, followed
+// by 8BITMIME, DSN and SMTPUTF8.
+func CommonFeatures(extra ...Feature) string {
+	return Features(slices.Concat(extra, commonFeatures)...)
 }
