@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"net/textproto"
@@ -430,6 +431,78 @@ func TestServer_QUIT(t *testing.T) {
 		}
 		if code, _ := cmd(t, textProto, "NOOP"); code != smtpCodeOkay {
 			t.Errorf("expected session to continue after short response, NOOP returned: %d", code)
+		}
+	})
+}
+
+func TestServer_CloseAfterHello(t *testing.T) {
+	tests := []struct {
+		name       string
+		config     *Config
+		command    string
+		wantCode   int
+		wantClosed bool
+	}{
+		{"EHLO closes with CloseAfterEHLO", &Config{CloseAfterEHLO: true}, "EHLO localhost", smtpCodeOkay, true},
+		{
+			"EHLO with feature set closes with CloseAfterEHLO", &Config{FeatureSet: testFeatureSet, CloseAfterEHLO: true},
+			"EHLO localhost", smtpCodeOkay, true,
+		},
+		{
+			"failed EHLO closes with CloseAfterEHLO", &Config{FailOnEHLO: true, CloseAfterEHLO: true},
+			"EHLO localhost", smtpCodeError, true,
+		},
+		{"EHLO syntax error closes with CloseAfterEHLO", &Config{CloseAfterEHLO: true}, "EHLO", smtpCodeSyntaxErr, true},
+		{"EHLO does not close with CloseAfterHELO", &Config{CloseAfterHELO: true}, "EHLO localhost", smtpCodeOkay, false},
+		{"HELO closes with CloseAfterHELO", &Config{CloseAfterHELO: true}, "HELO localhost", smtpCodeOkay, true},
+		{
+			"failed HELO closes with CloseAfterHELO", &Config{FailOnHELO: true, CloseAfterHELO: true},
+			"HELO localhost", smtpCodeError, true,
+		},
+		{"HELO syntax error closes with CloseAfterHELO", &Config{CloseAfterHELO: true}, "HELO", smtpCodeSyntaxErr, true},
+		{"HELO does not close with CloseAfterEHLO", &Config{CloseAfterEHLO: true}, "HELO localhost", smtpCodeOkay, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := New(t, tt.config)
+			textProto := dial(t, server)
+			if code, msg := cmd(t, textProto, "%s", tt.command); code != tt.wantCode {
+				t.Fatalf("expected response code %d, got: %d (%s)", tt.wantCode, code, msg)
+			}
+			if !tt.wantClosed {
+				if code, _ := cmd(t, textProto, "NOOP"); code != smtpCodeOkay {
+					t.Errorf("expected session to continue, NOOP returned: %d", code)
+				}
+				return
+			}
+			if _, err := textProto.ReadLine(); !errors.Is(err, io.EOF) {
+				t.Errorf("expected connection to be closed after %s, got: %v", tt.command, err)
+			}
+		})
+	}
+	t.Run("smtp client gets EOF instead of hanging on an unterminated EHLO reply", func(t *testing.T) {
+		server := New(t, &Config{FeatureSet: "250-DSN\r\n250-STARTTLS", CloseAfterEHLO: true})
+		client, err := smtp.Dial(server.Addr())
+		if err != nil {
+			t.Fatalf("failed to dial test server: %s", err)
+		}
+		t.Cleanup(func() { _ = client.Close() })
+		if err = client.Hello("localhost"); !errors.Is(err, io.EOF) {
+			t.Errorf("expected EHLO to fail with EOF, got: %v", err)
+		}
+	})
+	t.Run("smtp client falls back to HELO and the connection is closed after it", func(t *testing.T) {
+		server := New(t, &Config{FailOnEHLO: true, CloseAfterHELO: true})
+		client, err := smtp.Dial(server.Addr())
+		if err != nil {
+			t.Fatalf("failed to dial test server: %s", err)
+		}
+		t.Cleanup(func() { _ = client.Close() })
+		if err = client.Hello("localhost"); err != nil {
+			t.Fatalf("expected HELO fallback to succeed, got: %s", err)
+		}
+		if err = client.Noop(); err == nil {
+			t.Error("expected NOOP to fail on the closed connection")
 		}
 	})
 }
