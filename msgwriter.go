@@ -594,7 +594,7 @@ func (mw *msgWriter) writeBody(writeFunc func(io.Writer) (int64, error), encodin
 		encodedWriter = quotedprintable.NewWriter(writeBuffer)
 	case EncodingB64:
 		encodedWriter = base64.NewEncoder(base64.StdEncoding, &lineBreaker)
-	case NoEncoding:
+	case NoEncoding, EncodingUSASCII:
 		_, err = writeFunc(writeBuffer)
 		if err != nil && counter.err == nil {
 			mw.err = fmt.Errorf("bodyWriter function: %w", err)
@@ -602,7 +602,7 @@ func (mw *msgWriter) writeBody(writeFunc func(io.Writer) (int64, error), encodin
 		mw.finishBody(writeBuffer, &counter)
 		return
 	default:
-		encodedWriter = quotedprintable.NewWriter(writer)
+		encodedWriter = quotedprintable.NewWriter(writeBuffer)
 	}
 
 	_, err = writeFunc(encodedWriter)

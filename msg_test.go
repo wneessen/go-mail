@@ -8256,6 +8256,70 @@ func TestMsg_WriteTo_FailingWriter(t *testing.T) {
 	})
 }
 
+func TestMsg_WriteTo_7bit(t *testing.T) {
+	body := "this is a line that is longer than 76 characters, so quoted-printable would wrap it, at least I hope..."
+	htmlBody := "<p>" + body + "</p>"
+	tests := []struct {
+		name        string
+		alternative bool
+		want        []string
+	}{
+		{"single part 7bit body is written unchanged", false, []string{body}},
+		{"multipart 7bit bodies are written unchanged", true, []string{body, htmlBody}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			message := testMessage(t, WithEncoding(EncodingUSASCII))
+			message.SetBodyString(TypeTextPlain, body)
+			if tt.alternative {
+				message.AddAlternativeString(TypeTextHTML, htmlBody)
+			}
+			buffer := bytes.NewBuffer(nil)
+			if _, err := message.WriteTo(buffer); err != nil {
+				t.Fatalf("failed to write message: %s", err)
+			}
+			if !strings.Contains(buffer.String(), "Content-Transfer-Encoding: 7bit") {
+				t.Errorf("expected Content-Transfer-Encoding: 7bit, got: %s", buffer.String())
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(buffer.String(), "\r\n"+want) {
+					t.Errorf("expected body to be written unchanged: %q, got: %s", want, buffer.String())
+				}
+			}
+		})
+	}
+}
+
+func TestMsg_WriteTo_byteCount(t *testing.T) {
+	body := "This is a line that is longer than 76 characters, so quoted-printable would wrap it... at least I hope"
+	parts := []struct {
+		name        string
+		alternative bool
+	}{
+		{"single part", false},
+		{"multipart", true},
+	}
+	for _, tt := range encodingTests {
+		for _, part := range parts {
+			t.Run(tt.name+" "+part.name, func(t *testing.T) {
+				message := testMessage(t, WithEncoding(tt.value))
+				message.SetBodyString(TypeTextPlain, body)
+				if part.alternative {
+					message.AddAlternativeString(TypeTextHTML, "<p>"+body+"</p>")
+				}
+				buffer := bytes.NewBuffer(nil)
+				n, err := message.WriteTo(buffer)
+				if err != nil {
+					t.Fatalf("failed to write message: %s", err)
+				}
+				if n != int64(buffer.Len()) {
+					t.Errorf("WriteTo returned %d bytes, but wrote %d bytes", n, buffer.Len())
+				}
+			})
+		}
+	}
+}
+
 func TestMsg_WriteToFile(t *testing.T) {
 	t.Run("WriteToFile with normal mail parts", func(t *testing.T) {
 		tempfile, err := os.CreateTemp("", "testmail.*.eml")

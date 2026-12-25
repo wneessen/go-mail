@@ -1424,6 +1424,74 @@ This is a message with a Reply-To header.`
 	})
 }
 
+func TestEMLToMsg7bitRoundTrip(t *testing.T) {
+	body := "a=b and a line that is longer than 76 characters, so quoted-printable would wrap it"
+	tests := []struct {
+		name string
+		eml  string
+	}{
+		{
+			"without Content-Transfer-Encoding",
+			`From: John Doe <jdoe@machine.example>
+To: Mary Smith <mary@example.net>
+Subject: 7bit round trip
+Date: Fri, 21 Nov 1997 09:55:06 -0600
+Content-Type: text/plain; charset=US-ASCII
+
+` + body,
+		},
+		{
+			"with 7bit Content-Transfer-Encoding",
+			`From: John Doe <jdoe@machine.example>
+To: Mary Smith <mary@example.net>
+Subject: 7bit round trip
+Date: Fri, 21 Nov 1997 09:55:06 -0600
+Content-Type: text/plain; charset=US-ASCII
+Content-Transfer-Encoding: 7bit
+
+` + body,
+		},
+		{
+			"multipart with 7bit part",
+			`From: John Doe <jdoe@machine.example>
+To: Mary Smith <mary@example.net>
+Subject: 7bit round trip
+Date: Fri, 21 Nov 1997 09:55:06 -0600
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="abc123"
+
+--abc123
+Content-Type: text/plain; charset=US-ASCII
+Content-Transfer-Encoding: 7bit
+
+` + body + `
+--abc123--`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := EMLToMsgFromString(tt.eml)
+			if err != nil {
+				t.Fatalf("failed to parse EML string: %s", err)
+			}
+			var buf bytes.Buffer
+			n, err := parsed.WriteTo(&buf)
+			if err != nil {
+				t.Fatalf("failed to write parsed message: %s", err)
+			}
+			if n != int64(buf.Len()) {
+				t.Errorf("WriteTo returned %d bytes, but wrote %d bytes", n, buf.Len())
+			}
+			if !strings.Contains(buf.String(), "Content-Transfer-Encoding: 7bit") {
+				t.Errorf("expected Content-Transfer-Encoding: 7bit, got: %s", buf.String())
+			}
+			if !strings.Contains(buf.String(), body) {
+				t.Errorf("expected body to be written unchanged: %q, got: %s", body, buf.String())
+			}
+		})
+	}
+}
+
 func TestToAndFromEMLMultipart(t *testing.T) {
 	t.Run("TestToAndFromEMLMultipart succeeds", func(t *testing.T) {
 		msg := NewMsg()
