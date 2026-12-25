@@ -632,6 +632,26 @@ func TestMsgWriter_addFiles(t *testing.T) {
 			})
 		}
 	})
+	t.Run("message with blank Content-Transfer-Encoding file header", func(t *testing.T) {
+		message := testMessage(t)
+		if err := message.AttachReader("attachment.txt", strings.NewReader("This is a test attachment\n")); err != nil {
+			t.Fatalf("failed to attach reader: %s", err)
+		}
+		file := message.GetAttachments()[0]
+		file.Header.Set(HeaderContentTransferEnc.String(), "   ")
+
+		var buffer bytes.Buffer
+		if _, err := message.WriteTo(&buffer); err != nil {
+			t.Fatalf("WriteTo failed: %s", err)
+		}
+		if got := file.Header.Get(HeaderContentTransferEnc.String()); got != EncodingB64.String() {
+			t.Errorf("expected blank Content-Transfer-Encoding header to be replaced with %q, got %q",
+				EncodingB64, got)
+		}
+		if !strings.Contains(buffer.String(), "VGhpcyBpcyBhIHRlc3QgYXR0YWNobWVudAo=") {
+			t.Errorf("expected base64 encoded attachment content, got:\n%s", buffer.String())
+		}
+	})
 	t.Run("S/MIME signed message preserves custom file transfer-encoding", func(t *testing.T) {
 		const attachContent = "This is a signed 8bit attachment\n"
 		const embedContent = "This is a signed 8bit embed\n"
