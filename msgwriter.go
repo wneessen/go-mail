@@ -268,7 +268,7 @@ func (mw *msgWriter) writePreformattedGenHeader(msg *Msg) {
 func (mw *msgWriter) startMP(msg *Msg, mimeType MIMEType, boundary string) string {
 	multiPartWriter := multipart.NewWriter(mw)
 	if boundary != "" {
-		mw.err = multiPartWriter.SetBoundary(boundary)
+		mw.setErr(multiPartWriter.SetBoundary(boundary))
 	}
 
 	contentType := fmt.Sprintf("multipart/%s;\r\n boundary=%s", mimeType,
@@ -295,9 +295,23 @@ func (mw *msgWriter) startMP(msg *Msg, mimeType MIMEType, boundary string) strin
 // It decreases the depth level of multipart nesting.
 func (mw *msgWriter) stopMP() {
 	if mw.depth > 0 {
-		mw.err = mw.multiPartWriter[mw.depth-1].Close()
+		mw.setErr(mw.multiPartWriter[mw.depth-1].Close())
 		mw.depth--
 	}
+}
+
+// setErr records err as the msgWriter's error unless an earlier error is already recorded.
+//
+// Keeping the first error ensures that a failure during rendering is not silently cleared
+// by a later successful operation.
+//
+// Parameters:
+//   - err: The error to record.
+func (mw *msgWriter) setErr(err error) {
+	if mw.err != nil {
+		return
+	}
+	mw.err = err
 }
 
 // getMultipartBoundary returns the appropriate multipart boundary for the given MIME type.
@@ -493,8 +507,8 @@ func (mw *msgWriter) writeHeader(key Header, values ...string) int {
 		// folded at a space, so writing it would emit a line that violates RFC 5322
 		// section 2.1.1. Fail instead of generating an invalid message.
 		if len(val) > maxHeaderLineOctets-1 {
-			mw.err = fmt.Errorf("header %s contains a word of %d octets that cannot be folded "+
-				"within the %d octet line limit of RFC 5322", key, len(val), maxHeaderLineOctets)
+			mw.setErr(fmt.Errorf("header %s contains a word of %d octets that cannot be folded "+
+				"within the %d octet line limit of RFC 5322", key, len(val), maxHeaderLineOctets))
 			return 0
 		}
 	}
