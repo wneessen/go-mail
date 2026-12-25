@@ -34,7 +34,6 @@ jobs:
       PERFORM_UNIX_OPEN_WRITE_TESTS: ${{ vars.PERFORM_UNIX_OPEN_WRITE_TESTS }}
       PERFORM_SENDMAIL_TESTS: ${{ vars.PERFORM_SENDMAIL_TESTS }}
       TEST_BASEPORT: ${{ vars.TEST_BASEPORT }}
-      TEST_BASEPORT_SMTP: ${{ vars.TEST_BASEPORT_SMTP }}
       TEST_HOST: ${{ secrets.TEST_HOST }}
       TEST_USER: ${{ secrets.TEST_USER }}
       TEST_PASS: ${{ secrets.TEST_PASS }}
@@ -136,7 +135,6 @@ jobs:
     continue-on-error: ${{ matrix.allow_fail == true }}
     env:
       TEST_BASEPORT: ${{ vars.TEST_BASEPORT }}
-      TEST_BASEPORT_SMTP: ${{ vars.TEST_BASEPORT_SMTP }}
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -157,7 +155,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TEST_BASEPORT: ${{ vars.TEST_BASEPORT }}
-      TEST_BASEPORT_SMTP: ${{ vars.TEST_BASEPORT_SMTP }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@61b9e3751b92087fd0b06925ba6dd6314e06f089 # master
@@ -225,7 +222,6 @@ jobs:
             }
     env:
       TEST_BASEPORT: ${{ vars.TEST_BASEPORT }}
-      TEST_BASEPORT_SMTP: ${{ vars.TEST_BASEPORT_SMTP }}
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
