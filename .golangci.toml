@@ -10,88 +10,64 @@ tests = true
 
 [linters]
 enable = [
-  'containedctx',
-  'contextcheck',
-  'decorder',
-  'errname',
-  'errorlint',
-  'gosec',
-  'staticcheck',
-  'whitespace'
+    'containedctx',
+    'contextcheck',
+    'decorder',
+    'errname',
+    'errorlint',
+    'gosec',
+    'staticcheck',
+    'whitespace',
 ]
 
 [linters.exclusions]
 generated = 'lax'
-presets = [
-  'comments',
-  'common-false-positives',
-  'legacy',
-  'std-error-handling'
-]
-paths = [
-  'examples',
-  'third_party$',
-  'builtin$',
-  'examples$'
-]
+presets = ['comments', 'common-false-positives', 'legacy', 'std-error-handling']
+paths = ['examples', 'third_party$', 'builtin$', 'examples$']
 
 ## An overflow is impossible here
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'random.go'
 text = 'G115:'
 
 ## These are tests which intentionally do not need any TLS settings
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'client_test.go'
 text = 'G402:'
 
 ## These are tests which intentionally do not need any TLS settings
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'smtp/smtp_test.go'
 text = 'G402:'
 
 ## We do not dictate a TLS minimum version in the smtp package. go-mail
 ## itself does set sane defaults
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'smtp/smtp.go'
 text = 'G402:'
 
 ## The chance that we write +2 million tests is very low, I think we can
 ## ignore this for the time being
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'client_test.go'
 text = 'G109:'
 
 ## The chance that we write +2 million tests is very low, I think we can
 ## ignore this for the time being
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'smtp/smtp_test.go'
 text = 'G109:'
 
 ## We inform the user about the deprecated status of CRAM-MD5 and suggest
 ## to use SCRAM-SHA instead
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'smtp/auth_cram_md5.go'
 text = 'G501:'
 
@@ -99,141 +75,117 @@ text = 'G501:'
 ## secure for specific applications. The user is information about this
 ## in the documentation
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'smtp/auth_scram.go'
 text = 'G505:'
 
 ## Test code for SCRAM-SHA1. Can be ignored.
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'smtp/smtp_test.go'
 text = 'G505:'
 
 ## These are tests which intentionally do not need any TLS settings
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'quicksend_test.go'
 text = 'G402:'
 
 ## These are tests which intentionally test SHA1 and SHA256
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'internal/pbkdf2/pbkdf2_test.go'
 text = 'G505:'
 
 ## We're using strings.Builder which does not support fmt.Fprintf()
 [[linters.exclusions.rules]]
-linters = [
-  'staticcheck'
-]
+linters = ['staticcheck']
 path = 'msgwriter.go'
 text = 'QF1012:'
 
 ## These are test credentials and do not represent any kind of hardcoded credentials
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'smtp/smtp_test.go'
 text = 'G101:'
 
 ## MD5 and RC4 are both required for NTLM
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'internal/ntlm/ntlm_session.go'
 text = 'G503:'
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'internal/ntlm/ntlm_session.go'
 text = 'G405:'
 
 ## MD5 is required for NTLM
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'internal/ntlm/ntlm_session.go'
 text = 'G501:'
 
 ## MD5 is required for NTLM
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'internal/ntlm/ntlm.go'
 text = 'G501:'
 
 ## MD4 is required for NTLM
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'internal/ntlm/ntlm.go'
 text = 'G406:'
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'internal/ntlm/ntlm.go'
 text = 'G506:'
 [[linters.exclusions.rules]]
-linters = [
-  'staticcheck'
-]
+linters = ['staticcheck']
 path = 'internal/ntlm/ntlm.go'
 text = 'SA1019:'
 
 ## MD5 is required for NTLM
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'smtp/smtp_test.go'
 text = 'G501:'
 
 ## MD4 is required for NTLM
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'smtp/smtp_test.go'
 text = 'G506:'
 [[linters.exclusions.rules]]
-linters = [
-  'gosec'
-]
+linters = ['gosec']
 path = 'smtp/smtp_test.go'
 text = 'G406:'
 [[linters.exclusions.rules]]
-linters = [
-  'staticcheck'
-]
+linters = ['staticcheck']
 path = 'smtp/smtp_test.go'
 text = 'SA1019:'
 
+## MD5 and MD4 are required for NTLM in the SMTP test server
+[[linters.exclusions.rules]]
+linters = ['gosec']
+path = 'internal/testserver/auth.go'
+text = 'G501:'
+[[linters.exclusions.rules]]
+linters = ['gosec']
+path = 'internal/testserver/auth.go'
+text = 'G506:'
+[[linters.exclusions.rules]]
+linters = ['gosec']
+path = 'internal/testserver/auth.go'
+text = 'G406:'
+[[linters.exclusions.rules]]
+linters = ['staticcheck']
+path = 'internal/testserver/auth.go'
+text = 'SA1019:'
+
 [formatters]
-enable = [
-  'gofmt',
-  'gofumpt'
-]
+enable = ['gofmt', 'gofumpt']
 
 [formatters.exclusions]
 generated = 'lax'
-paths = [
-  'examples',
-  'third_party$',
-  'builtin$',
-  'examples$'
-]
+paths = ['examples', 'third_party$', 'builtin$', 'examples$']
