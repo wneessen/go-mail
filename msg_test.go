@@ -8787,6 +8787,39 @@ func TestMsg_WriteToTempFile(t *testing.T) {
 				"// exec output: %s", err, out)
 		}
 	})
+	t.Run("WriteToTempFile S/MIME signed message with 8bit attachment, verified with OpenSSL", func(t *testing.T) {
+		openSSL := getOpenSSLPath()
+		if openSSL == "" {
+			t.Skip("OpenSSL not found - skipping test")
+		}
+		message := testMessage(t)
+		if err := message.AttachReader("attachment.txt", strings.NewReader("This is a test attachment\r\n"),
+			WithFileEncoding(NoEncoding)); err != nil {
+			t.Fatalf("failed to attach reader: %s", err)
+		}
+		keypair, err := getDummyKeyPairTLS()
+		if err != nil {
+			t.Fatalf("failed to load dummy key material: %s", err)
+		}
+		if err = message.SignWithTLSCertificate(keypair); err != nil {
+			t.Fatalf("failed to initialize S/MIME signing: %s", err)
+		}
+		msgFile, err := message.WriteToTempFile()
+		if err != nil {
+			t.Fatalf("failed to write message to temp file: %s", err)
+		}
+		t.Cleanup(func() {
+			if err := os.RemoveAll(msgFile); err != nil {
+				t.Errorf("failed to remove temp file: %s", err)
+			}
+		})
+		openSSLExec := exec.Command(openSSL, "smime", "-verify", "-noverify", "-in", msgFile)
+		out, err := openSSLExec.CombinedOutput()
+		if err != nil {
+			t.Errorf("S/MIME signing failed, expected OpenSSL to verify the message but got error: %s "+
+				"// exec output: %s", err, out)
+		}
+	})
 }
 
 func TestMsg_hasAlt(t *testing.T) {

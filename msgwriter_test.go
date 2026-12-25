@@ -569,6 +569,120 @@ func TestMsgWriter_addFiles(t *testing.T) {
 			t.Errorf("Content-Transfer-Encoding header not found for attachment. Mail: %s", buffer.String())
 		}
 	})
+	t.Run("re-rendering message preserves custom file transfer-encoding", func(t *testing.T) {
+		tests := []struct {
+			name     string
+			encoding Encoding
+		}{
+			{"8bit", NoEncoding},
+			{"7bit", EncodingUSASCII},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				const attachContent = "This is a test attachment\r\n"
+				const embedContent = "This is a test embed\r\n"
+				message := testMessage(t)
+				if err := message.AttachReader("attachment.txt", strings.NewReader(attachContent),
+					WithFileEncoding(tt.encoding)); err != nil {
+					t.Fatalf("failed to attach reader: %s", err)
+				}
+				if err := message.EmbedReader("embed.txt", strings.NewReader(embedContent),
+					WithFileEncoding(tt.encoding)); err != nil {
+					t.Fatalf("failed to embed reader: %s", err)
+				}
+
+				var first, second bytes.Buffer
+				if _, err := message.WriteTo(&first); err != nil {
+					t.Fatalf("first WriteTo failed: %s", err)
+				}
+				if _, err := message.WriteTo(&second); err != nil {
+					t.Fatalf("second WriteTo failed: %s", err)
+				}
+				if first.String() != second.String() {
+					t.Errorf("re-rendering message changed output for %s file encoding:\nfirst:\n%s\nsecond:\n%s",
+						tt.encoding, first.String(), second.String())
+				}
+				if !strings.Contains(second.String(), "\r\n\r\n"+attachContent) {
+					t.Errorf("expected unencoded attachment content in second render, got:\n%s", second.String())
+				}
+				if !strings.Contains(second.String(), "\r\n\r\n"+embedContent) {
+					t.Errorf("expected unencoded embed content in second render, got:\n%s", second.String())
+				}
+			})
+		}
+	})
+	t.Run("message with pre-set Content-Transfer-Encoding file header", func(t *testing.T) {
+		for _, headerVal := range []string{"8bit", " 8BIT "} {
+			t.Run(headerVal, func(t *testing.T) {
+				const content = "Raw unencoded attachment content\n"
+				message := testMessage(t)
+				if err := message.AttachReader("attachment.txt", strings.NewReader(content)); err != nil {
+					t.Fatalf("failed to attach reader: %s", err)
+				}
+				message.GetAttachments()[0].Header.Set(HeaderContentTransferEnc.String(), headerVal)
+
+				var buffer bytes.Buffer
+				if _, err := message.WriteTo(&buffer); err != nil {
+					t.Fatalf("WriteTo failed: %s", err)
+				}
+				if !strings.Contains(buffer.String(), "\r\n\r\n"+content) {
+					t.Errorf("expected body to honor pre-set Content-Transfer-Encoding %q, got:\n%s",
+						headerVal, buffer.String())
+				}
+			})
+		}
+	})
+	t.Run("message with blank Content-Transfer-Encoding file header", func(t *testing.T) {
+		message := testMessage(t)
+		if err := message.AttachReader("attachment.txt", strings.NewReader("This is a test attachment\n")); err != nil {
+			t.Fatalf("failed to attach reader: %s", err)
+		}
+		file := message.GetAttachments()[0]
+		file.Header.Set(HeaderContentTransferEnc.String(), "   ")
+
+		var buffer bytes.Buffer
+		if _, err := message.WriteTo(&buffer); err != nil {
+			t.Fatalf("WriteTo failed: %s", err)
+		}
+		if got := file.Header.Get(HeaderContentTransferEnc.String()); got != EncodingB64.String() {
+			t.Errorf("expected blank Content-Transfer-Encoding header to be replaced with %q, got %q",
+				EncodingB64, got)
+		}
+		if !strings.Contains(buffer.String(), "VGhpcyBpcyBhIHRlc3QgYXR0YWNobWVudAo=") {
+			t.Errorf("expected base64 encoded attachment content, got:\n%s", buffer.String())
+		}
+	})
+	t.Run("S/MIME signed message preserves custom file transfer-encoding", func(t *testing.T) {
+		const attachContent = "This is a signed 8bit attachment\n"
+		const embedContent = "This is a signed 8bit embed\n"
+		keypair, err := getDummyKeyPairTLS()
+		if err != nil {
+			t.Fatalf("failed to load dummy key material: %s", err)
+		}
+		message := testMessage(t)
+		if err = message.AttachReader("attachment.txt", strings.NewReader(attachContent),
+			WithFileEncoding(NoEncoding)); err != nil {
+			t.Fatalf("failed to attach reader: %s", err)
+		}
+		if err = message.EmbedReader("embed.txt", strings.NewReader(embedContent),
+			WithFileEncoding(NoEncoding)); err != nil {
+			t.Fatalf("failed to embed reader: %s", err)
+		}
+		if err = message.SignWithTLSCertificate(keypair); err != nil {
+			t.Fatalf("failed to initialize S/MIME signing: %s", err)
+		}
+
+		var buffer bytes.Buffer
+		if _, err = message.WriteTo(&buffer); err != nil {
+			t.Fatalf("WriteTo failed: %s", err)
+		}
+		if !strings.Contains(buffer.String(), "\r\n\r\n"+attachContent) {
+			t.Errorf("expected 8bit attachment content in S/MIME signed message, got:\n%s", buffer.String())
+		}
+		if !strings.Contains(buffer.String(), "\r\n\r\n"+embedContent) {
+			t.Errorf("expected 8bit embed content in S/MIME signed message, got:\n%s", buffer.String())
+		}
+	})
 	t.Run("message with a single file attached custom description", func(t *testing.T) {
 		buffer := bytes.NewBuffer(nil)
 		msgwriter.writer = buffer

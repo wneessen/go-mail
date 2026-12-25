@@ -349,7 +349,6 @@ func (mw *msgWriter) getMultipartBoundary(msg *Msg, mimetype MIMEType) string {
 //   - isAttachment: A boolean indicating whether the files are attachments (true) or embeds (false).
 func (mw *msgWriter) addFiles(files []*File, isAttachment bool) {
 	for _, file := range files {
-		encoding := EncodingB64
 		if _, ok := file.getHeader(HeaderContentType); !ok {
 			mimeType := mime.TypeByExtension(filepath.Ext(file.Name))
 			if mimeType == "" {
@@ -362,12 +361,7 @@ func (mw *msgWriter) addFiles(files []*File, isAttachment bool) {
 				encodeMIMEParam("name", mw.charset.String(), sanitizeFilename(file.Name))))
 		}
 
-		if _, ok := file.getHeader(HeaderContentTransferEnc); !ok {
-			if file.Enc != "" {
-				encoding = file.Enc
-			}
-			file.setHeader(HeaderContentTransferEnc, string(encoding))
-		}
+		encoding := fileEncoding(file)
 
 		if file.Desc != "" {
 			if _, ok := file.getHeader(HeaderContentDescription); !ok {
@@ -403,6 +397,30 @@ func (mw *msgWriter) addFiles(files []*File, isAttachment bool) {
 			mw.writeBody(file.Writer, encoding)
 		}
 	}
+}
+
+// fileEncoding returns the transfer encoding to use for the given File's content.
+//
+// An existing, non-blank Content-Transfer-Encoding header takes precedence, so that
+// re-rendering a message keeps using the encoding set on the first render.
+//
+// Parameters:
+//   - file: The File whose transfer encoding is determined.
+//
+// Returns:
+//   - The Encoding to use for the File's content.
+func fileEncoding(file *File) Encoding {
+	if enc, ok := file.getHeader(HeaderContentTransferEnc); ok {
+		if trimmed := strings.ToLower(strings.TrimSpace(enc)); trimmed != "" {
+			return Encoding(trimmed)
+		}
+	}
+	encoding := EncodingB64
+	if file.Enc != "" {
+		encoding = file.Enc
+	}
+	file.setHeader(HeaderContentTransferEnc, string(encoding))
+	return encoding
 }
 
 // newPart creates a new MIME multipart io.Writer and sets the partWriter to it.
