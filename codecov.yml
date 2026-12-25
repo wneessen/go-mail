@@ -20,3 +20,6 @@ coverage:
 
 comment:
   require_changes: true
+
+ignore:
+  - "internal/testserver"
