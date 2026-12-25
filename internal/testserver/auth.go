@@ -37,8 +37,8 @@ type testSCRAMSMTP struct {
 // handleSCRAMAuth performs the SCRAM exchange on the session's buffered reader and writer. The
 // SCRAM exchange is not mirrored to the echo buffer.
 func (s *testSCRAMSMTP) handleSCRAMAuth(reader *bufio.Reader, writer *bufio.Writer) {
-	writeLine := func(data string) error {
-		_, err := writer.WriteString(data + "\r\n")
+	writeLinef := func(format string, values ...any) error {
+		_, err := fmt.Fprintf(writer, format+"\r\n", values...)
 		if err != nil {
 			return fmt.Errorf("unable to write line: %w", err)
 		}
@@ -48,105 +48,108 @@ func (s *testSCRAMSMTP) handleSCRAMAuth(reader *bufio.Reader, writer *bufio.Writ
 
 	data, err := reader.ReadString('\n')
 	if err != nil {
-		_ = writeLine("535 Authentication failed")
+		_ = writeLinef("%d Authentication failed", smtpCodeAuthFailed)
 		return
 	}
 	data = strings.TrimSpace(data)
 	decodedMessage, err := base64.StdEncoding.DecodeString(data)
 	if err != nil {
-		_ = writeLine("535 Authentication failed")
+		_ = writeLinef("%d Authentication failed", smtpCodeAuthFailed)
 		return
 	}
 	splits := strings.Split(string(decodedMessage), ",")
 	if len(splits) != 4 {
-		_ = writeLine("535 Authentication failed - expected 4 parts")
+		_ = writeLinef("%d Authentication failed: expected 4 parts", smtpCodeAuthFailed)
 		return
 	}
 	if !s.tlsServer && splits[0] != "n" {
-		_ = writeLine("535 Authentication failed - expected n to be in the first part")
+		_ = writeLinef("%d Authentication failed: expected n to be in the first part", smtpCodeAuthFailed)
 		return
 	}
 	if s.tlsServer && !strings.HasPrefix(splits[0], "p=") {
-		_ = writeLine("535 Authentication failed - expected p= to be in the first part")
+		_ = writeLinef("%d Authentication failed: expected p= to be in the first part", smtpCodeAuthFailed)
 		return
 	}
 	if splits[2] != "n=username" {
-		_ = writeLine("535 Authentication failed - expected n=username to be in the third part")
+		_ = writeLinef("%d Authentication failed: expected n=username to be in the third part", smtpCodeAuthFailed)
 		return
 	}
 	if !strings.HasPrefix(splits[3], "r=") {
-		_ = writeLine("535 Authentication failed - expected r= to be in the fourth part")
+		_ = writeLinef("%d Authentication failed: expected r= to be in the fourth part", smtpCodeAuthFailed)
 		return
 	}
 	authMsg = splits[2] + "," + splits[3]
 
 	clientNonce := s.extractNonce(string(decodedMessage))
 	if clientNonce == "" {
-		_ = writeLine("535 Authentication failed")
+		_ = writeLinef("%d Authentication failed", smtpCodeAuthFailed)
 		return
 	}
 
 	s.nonce = clientNonce + "server_nonce"
 	serverFirstMessage := fmt.Sprintf("r=%s,s=%s,i=4096", s.nonce,
 		base64.StdEncoding.EncodeToString([]byte("salt")))
-	_ = writeLine(fmt.Sprintf("334 %s", base64.StdEncoding.EncodeToString([]byte(serverFirstMessage))))
+	_ = writeLinef("%d %s", smtpCodeServerChallenge,
+		base64.StdEncoding.EncodeToString([]byte(serverFirstMessage)))
 	authMsg = authMsg + "," + serverFirstMessage
 
 	data, err = reader.ReadString('\n')
 	if err != nil {
-		_ = writeLine("535 Authentication failed")
+		_ = writeLinef("%d Authentication failed", smtpCodeAuthFailed)
 		return
 	}
 	data = strings.TrimSpace(data)
 	decodedFinalMessage, err := base64.StdEncoding.DecodeString(data)
 	if err != nil {
-		_ = writeLine("535 Authentication failed")
+		_ = writeLinef("%d Authentication failed", smtpCodeAuthFailed)
 		return
 	}
 	splits = strings.Split(string(decodedFinalMessage), ",")
 
 	if !s.tlsServer && splits[0] != "c=biws" {
-		_ = writeLine("535 Authentication failed - expected c=biws to be in the first part")
+		_ = writeLinef("%d Authentication failed: expected c=biws to be in the first part", smtpCodeAuthFailed)
 		return
 	}
 	if s.tlsServer {
 		if !strings.HasPrefix(splits[0], "c=") {
-			_ = writeLine("535 Authentication failed - expected c= to be in the first part")
+			_ = writeLinef("%d Authentication failed: expected c= to be in the first part", smtpCodeAuthFailed)
 			return
 		}
 		channelBind, err := base64.StdEncoding.DecodeString(splits[0][2:])
 		if err != nil {
-			_ = writeLine("535 Authentication failed - base64 channel bind is not valid - " + err.Error())
+			_ = writeLinef("%d Authentication failed: base64 channel bind is not valid - %s",
+				smtpCodeAuthFailed, err)
 			return
 		}
 		if !strings.HasPrefix(string(channelBind), "p=") {
-			_ = writeLine("535 Authentication failed - expected channel binding to start with p=-")
+			_ = writeLinef("%d Authentication failed: expected channel binding to start with p=-", smtpCodeAuthFailed)
 			return
 		}
 		cbType := string(channelBind[2:])
 		if !strings.HasPrefix(cbType, "tls-unique") && !strings.HasPrefix(cbType, "tls-exporter") {
-			_ = writeLine("535 Authentication failed - expected channel binding type tls-unique or tls-exporter")
+			_ = writeLinef("%d Authentication failed: expected channel binding type tls-unique or tls-exporter",
+				smtpCodeAuthFailed)
 			return
 		}
 	}
 
 	if !strings.HasPrefix(splits[1], "r=") {
-		_ = writeLine("535 Authentication failed - expected r to be in the second part")
+		_ = writeLinef("%d Authentication failed: expected r to be in the second part", smtpCodeAuthFailed)
 		return
 	}
 	if !strings.Contains(splits[1], "server_nonce") {
-		_ = writeLine("535 Authentication failed - expected server_nonce to be in the second part")
+		_ = writeLinef("%d Authentication failed: expected server_nonce to be in the second part", smtpCodeAuthFailed)
 		return
 	}
 	if !strings.HasPrefix(splits[2], "p=") {
-		_ = writeLine("535 Authentication failed - expected p to be in the third part")
+		_ = writeLinef("%d Authentication failed - expected p to be in the third part", smtpCodeAuthFailed)
 		return
 	}
 
 	authMsg = authMsg + "," + splits[0] + "," + splits[1]
 	saltedPwd, err := pbkdf2.Key(s.h, "password", []byte("salt"), 4096, s.h().Size())
 	if err != nil {
-		_ = writeLine("535 Authentication failed")
+		_ = writeLinef("%d Authentication failed", smtpCodeAuthFailed)
 		return
 	}
 	mac := hmac.New(s.h, saltedPwd)
@@ -160,15 +163,15 @@ func (s *testSCRAMSMTP) handleSCRAMAuth(reader *bufio.Reader, writer *bufio.Writ
 	mac.Reset()
 
 	serverFinalMessage := fmt.Sprintf("v=%s", base64.StdEncoding.EncodeToString(ssig))
-	_ = writeLine(fmt.Sprintf("334 %s", base64.StdEncoding.EncodeToString([]byte(serverFinalMessage))))
+	_ = writeLinef("%d %s", smtpCodeServerChallenge, base64.StdEncoding.EncodeToString([]byte(serverFinalMessage)))
 
 	_, err = reader.ReadString('\n')
 	if err != nil {
-		_ = writeLine("535 Authentication failed")
+		_ = writeLinef("%d Authentication failed", smtpCodeAuthFailed)
 		return
 	}
 
-	_ = writeLine("235 Authentication successful")
+	_ = writeLinef("%d Authentication successful", smtpCodeAuthSuccess)
 }
 
 func (s *testSCRAMSMTP) extractNonce(message string) string {
@@ -189,12 +192,12 @@ type testNTLMv2SMTP struct {
 }
 
 // handleNTLMAuth performs the NTLMv2 exchange on the session's buffered reader and writer, starting
-// with the initial client response given in data. The NTLM exchange is not mirrored to the echo buffer.
+// with the initial client response given in data.
 func (s *testNTLMv2SMTP) handleNTLMAuth(data string, reader *bufio.Reader, writer *bufio.Writer) {
 	const challenge = "V3ryS4f3"
 
-	writeLine := func(data string) error {
-		_, err := writer.WriteString(data + "\r\n")
+	writeLinef := func(format string, values ...any) error {
+		_, err := fmt.Fprintf(writer, format+"\r\n", values...)
 		if err != nil {
 			return fmt.Errorf("unable to write line: %w", err)
 		}
@@ -204,38 +207,38 @@ func (s *testNTLMv2SMTP) handleNTLMAuth(data string, reader *bufio.Reader, write
 	data = strings.TrimSpace(data)
 	decodedMessage, err := base64.StdEncoding.DecodeString(data)
 	if err != nil {
-		_ = writeLine("535 Authentication failed (base64 decode failed)")
+		_ = writeLinef("%d Authentication failed (base64 decode failed)", smtpCodeAuthFailed)
 		return
 	}
 
 	// Invalid auth message
 	if len(decodedMessage) < 12 {
-		_ = writeLine("535 Authentication failed (short message)")
+		_ = writeLinef("%d Authentication failed (short message)", smtpCodeAuthFailed)
 		return
 	}
 
 	// Signature
 	if !bytes.Equal(decodedMessage[:8], []byte("NTLMSSP\x00")) {
-		_ = writeLine("535 Authentication failed (invalid signature)")
+		_ = writeLinef("%d Authentication failed (invalid signature)", smtpCodeAuthFailed)
 		return
 	}
 
 	// Message type
 	if binary.LittleEndian.Uint32(decodedMessage[8:12]) != uint32(1) {
-		_ = writeLine("535 Authentication failed (invalid message type - expected 1)")
+		_ = writeLinef("%d Authentication failed (invalid message type - expected 1)", smtpCodeAuthFailed)
 		return
 	}
 
 	// Type 1 message negotiate flags
 	flags := binary.LittleEndian.Uint32(decodedMessage[12:16])
 	if flags != 0x20081207 {
-		_ = writeLine("535 Authentication failed (invalid flags)")
+		_ = writeLinef("%d Authentication failed (invalid flags)", smtpCodeAuthFailed)
 		return
 	}
 
 	// Make sure the message holds domain/workstation fields
 	if len(decodedMessage) < 32 {
-		_ = writeLine("535 Authentication failed (short message - no domain)")
+		_ = writeLinef("%d Authentication failed (short message - no domain)", smtpCodeAuthFailed)
 		return
 	}
 
@@ -243,7 +246,7 @@ func (s *testNTLMv2SMTP) handleNTLMAuth(data string, reader *bufio.Reader, write
 	domainLen := binary.LittleEndian.Uint16(decodedMessage[16:18])
 	domainOffset := binary.LittleEndian.Uint32(decodedMessage[20:24])
 	if int(domainOffset)+int(domainLen) > len(decodedMessage) {
-		_ = writeLine("535 Authentication failed (domain bound check fails)")
+		_ = writeLinef("%d Authentication failed (domain bound check fails)", smtpCodeAuthFailed)
 		return
 	}
 	domain := utf16LEToString(decodedMessage[domainOffset : domainOffset+uint32(domainLen)])
@@ -252,110 +255,110 @@ func (s *testNTLMv2SMTP) handleNTLMAuth(data string, reader *bufio.Reader, write
 	workstationLen := binary.LittleEndian.Uint16(decodedMessage[24:26])
 	workstationOffset := binary.LittleEndian.Uint32(decodedMessage[28:32])
 	if int(workstationOffset)+int(workstationLen) > len(decodedMessage) {
-		_ = writeLine("535 Authentication failed (workstation bound check fails)")
+		_ = writeLinef("%d Authentication failed (workstation bound check fails)", smtpCodeAuthFailed)
 		return
 	}
 	workstation := utf16LEToString(decodedMessage[workstationOffset : workstationOffset+uint32(workstationLen)])
 
 	// Verify expected domain
 	if domain != s.domain {
-		_ = writeLine("535 Authentication failed (invalid domain)")
+		_ = writeLinef("%d Authentication failed (invalid domain)", smtpCodeAuthFailed)
 		return
 	}
 	if workstation != "" {
-		_ = writeLine("535 Authentication failed (invalid workstation)")
+		_ = writeLinef("%d Authentication failed (invalid workstation)", smtpCodeAuthFailed)
 		return
 	}
 
 	// Create and send a server challenge
 	challengeMsgRaw, err := ntlm.CreateChallengeMessage(flags, []byte(challenge), "localhost", domain)
 	if err != nil {
-		_ = writeLine("535 Authentication failed (" + err.Error() + ")")
+		_ = writeLinef("%d Authentication failed (%s)", smtpCodeAuthFailed, err)
 		return
 	}
 	challengeMsg := base64.StdEncoding.EncodeToString(challengeMsgRaw)
-	_ = writeLine("334 " + challengeMsg)
+	_ = writeLinef("%d %s", smtpCodeServerChallenge, challengeMsg)
 
 	// Read client response
 	data, err = reader.ReadString('\n')
 	if err != nil {
-		_ = writeLine("535 Authentication failed (2nd read failed)")
+		_ = writeLinef("%d Authentication failed (2nd read failed)", smtpCodeAuthFailed)
 		return
 	}
 	data = strings.TrimSpace(data)
 	decodedMessage, err = base64.StdEncoding.DecodeString(data)
 	if err != nil {
-		_ = writeLine("535 Authentication failed (2nd base64 decode failed)")
+		_ = writeLinef("%d Authentication failed (2nd base64 decode failed)", smtpCodeAuthFailed)
 		return
 	}
 
 	// Fixed-header bounds and signature checks
 	if len(decodedMessage) < 64 {
-		_ = writeLine("535 Authentication failed (short auth message)")
+		_ = writeLinef("%d Authentication failed (short auth message)", smtpCodeAuthFailed)
 		return
 	}
 	if !bytes.Equal(decodedMessage[:8], []byte("NTLMSSP\x00")) {
-		_ = writeLine("535 Authentication failed (invalid auth message signature)")
+		_ = writeLinef("%d Authentication failed (invalid auth message signature)", smtpCodeAuthFailed)
 		return
 	}
 	if binary.LittleEndian.Uint32(decodedMessage[8:12]) != uint32(3) {
-		_ = writeLine("535 Authentication failed (invalid message type - expected 3)")
+		_ = writeLinef("%d Authentication failed (invalid message type - expected 3)", smtpCodeAuthFailed)
 		return
 	}
 
 	lmResp, err := ntlmSecurityBuffer(decodedMessage, 12)
 	if err != nil {
-		_ = writeLine("535 Authentication failed (invalid security buffer: LM response buffer)")
+		_ = writeLinef("%d Authentication failed (invalid security buffer: LM response buffer)", smtpCodeAuthFailed)
 		return
 	}
 	ntResp, err := ntlmSecurityBuffer(decodedMessage, 20)
 	if err != nil {
-		_ = writeLine("535 Authentication failed (invalid security buffer: NT response buffer)")
+		_ = writeLinef("%d Authentication failed (invalid security buffer: NT response buffer)", smtpCodeAuthFailed)
 		return
 	}
 	domainRaw, err := ntlmSecurityBuffer(decodedMessage, 28)
 	if err != nil {
-		_ = writeLine("535 Authentication failed (invalid security buffer: raw domain buffer)")
+		_ = writeLinef("%d Authentication failed (invalid security buffer: raw domain buffer)", smtpCodeAuthFailed)
 		return
 	}
 	userRaw, err := ntlmSecurityBuffer(decodedMessage, 36)
 	if err != nil {
-		_ = writeLine("535 Authentication failed (invalid security buffer: raw user buffer)")
+		_ = writeLinef("%d Authentication failed (invalid security buffer: raw user buffer)", smtpCodeAuthFailed)
 		return
 	}
 	workStationRaw, err := ntlmSecurityBuffer(decodedMessage, 44)
 	if err != nil {
-		_ = writeLine("535 Authentication failed (invalid security buffer: raw workstation buffer)")
+		_ = writeLinef("%d Authentication failed (invalid security buffer: raw workstation buffer)", smtpCodeAuthFailed)
 		return
 	}
 
 	// Expected flags and fields
 	flags = binary.LittleEndian.Uint32(decodedMessage[60:64])
 	if flags&uint32(0x00000001) == 0 {
-		_ = writeLine("535 Authentication failed (missing unicode flag)")
+		_ = writeLinef("%d Authentication failed (missing unicode flag)", smtpCodeAuthFailed)
 		return
 	}
 	user := utf16LEToString(userRaw)
 	domain = utf16LEToString(domainRaw)
 	workstation = utf16LEToString(workStationRaw)
 	if user != s.username {
-		_ = writeLine("535 Authentication failed (invalid username: " + user + ")")
+		_ = writeLinef("%d Authentication failed (invalid username: %s)", smtpCodeAuthFailed, user)
 		return
 	}
 	if domain != s.domain {
-		_ = writeLine("535 Authentication failed (invalid domain: " + domain + ")")
+		_ = writeLinef("%d Authentication failed (invalid domain: %s)", smtpCodeAuthFailed, domain)
 		return
 	}
 	if workstation != "" {
-		_ = writeLine("535 Authentication failed (invalid workstation: " + workstation + ")")
+		_ = writeLinef("%d Authentication failed (invalid workstation: %s)", smtpCodeAuthFailed, workstation)
 		return
 	}
 	if len(ntResp) < 16 {
-		_ = writeLine("535 Authentication failed (invalid NT response buffer length)")
+		_ = writeLinef("%d Authentication failed (invalid NT response buffer length)", smtpCodeAuthFailed)
 		return
 	}
 	if len(lmResp) < 24 {
-		_ = writeLine("535 Authentication failed (invalid LM response buffer length)")
+		_ = writeLinef("%d Authentication failed (invalid LM response buffer length)", smtpCodeAuthFailed)
 		return
 	}
 
@@ -365,7 +368,7 @@ func (s *testNTLMv2SMTP) handleNTLMAuth(data string, reader *bufio.Reader, write
 	pwUTF16, err := unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM).
 		NewEncoder().Bytes([]byte(s.password))
 	if err != nil {
-		_ = writeLine("535 Authentication failed (failed to encode password)")
+		_ = writeLinef("%d Authentication failed (failed to encode password)", smtpCodeAuthFailed)
 		return
 	}
 	h := md4.New()
@@ -374,7 +377,7 @@ func (s *testNTLMv2SMTP) handleNTLMAuth(data string, reader *bufio.Reader, write
 	idUTF16, err := unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM).
 		NewEncoder().Bytes([]byte(strings.ToUpper(user) + domain))
 	if err != nil {
-		_ = writeLine("535 Authentication failed (failed to encode user/domain)")
+		_ = writeLinef("%d Authentication failed (failed to encode user/domain)", smtpCodeAuthFailed)
 		return
 	}
 	mac := hmac.New(md5.New, ntlmHash)
@@ -385,11 +388,11 @@ func (s *testNTLMv2SMTP) handleNTLMAuth(data string, reader *bufio.Reader, write
 	mac.Write(blob)
 	expected := mac.Sum(nil)
 	if !hmac.Equal(expected, ntProofStr) {
-		_ = writeLine("535 Authentication failed (password mismatch))")
+		_ = writeLinef("%d Authentication failed (password mismatch)", smtpCodeAuthFailed)
 		return
 	}
 
-	_ = writeLine("235 Authentication successful")
+	_ = writeLinef("%d Authentication successful", smtpCodeAuthSuccess)
 }
 
 // utf16LEToString decodes a UTF-16LE encoded byte slice into a string. It returns an empty

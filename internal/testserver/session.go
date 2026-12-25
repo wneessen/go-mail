@@ -83,7 +83,7 @@ func (s *session) handleCommand(data string) bool {
 	case strings.EqualFold(data, "starttls"):
 		return s.handleStartTLS()
 	default:
-		s.writeLinef("%d 5.5.2 Error: bad syntax: "+data, smtpCodeError)
+		s.writeLinef("%d 5.5.2 Error: bad syntax: %s", smtpCodeError, data)
 	}
 	return true
 }
@@ -91,15 +91,15 @@ func (s *session) handleCommand(data string) bool {
 // handleHello handles the EHLO and HELO commands.
 func (s *session) handleHello(data, command string, fail bool) {
 	if len(strings.Split(data, " ")) != 2 {
-		s.writeLinef("%d Syntax: "+command+" hostname", smtpCodeSyntaxErr)
+		s.writeLinef("%d Syntax: %s hostname", smtpCodeSyntaxErr, command)
 		return
 	}
 	if fail {
-		s.writeLinef("%d 5.5.2 Error: fail on "+command, smtpCodeError)
+		s.writeLinef("%d 5.5.2 Error: fail on %s", smtpCodeError, command)
 		return
 	}
 	if s.config.FeatureSet != "" {
-		s.writeLinef("%d-localhost.localdomain\r\n"+s.config.FeatureSet, smtpCodeOkay)
+		s.writeLinef("%d-localhost.localdomain\r\n%s", smtpCodeOkay, s.config.FeatureSet)
 		return
 	}
 	s.writeLinef("%d localhost.localdomain", smtpCodeOkay)
