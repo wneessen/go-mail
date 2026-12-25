@@ -10,9 +10,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/wneessen/go-mail/internal/helper"
+	"github.com/wneessen/go-mail/internal/testserver"
 )
 
 func TestNewAuthData(t *testing.T) {
@@ -72,23 +72,14 @@ func TestQuickSend(t *testing.T) {
 	sender := TestSenderValid
 	rcpts := []string{TestRcptValid}
 	t.Run("QuickSend with authentication and TLS", func(t *testing.T) {
-		ctxAuth := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250-STARTTLS\r\n250 SMTPUTF8"
 		echoBuffer := bytes.NewBuffer(nil)
-		props := &serverProps{
+		props := &testserver.Config{
 			EchoBuffer: echoBuffer,
 			FeatureSet: featureSet,
-			ListenPort: serverPort,
 		}
-		go func() {
-			if err := simpleSMTPServer(ctxAuth, t, props); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, props)
+		serverPort := server.Port()
 		addr := TestServerAddr + ":" + fmt.Sprint(serverPort)
 		testHookTLSConfig = func() *tls.Config { return &tls.Config{InsecureSkipVerify: true} }
 
@@ -118,23 +109,14 @@ func TestQuickSend(t *testing.T) {
 		props.BufferMutex.RUnlock()
 	})
 	t.Run("QuickSend with authentication and TLS and multiple receipients", func(t *testing.T) {
-		ctxAuth := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250-STARTTLS\r\n250 SMTPUTF8"
 		echoBuffer := bytes.NewBuffer(nil)
-		props := &serverProps{
+		props := &testserver.Config{
 			EchoBuffer: echoBuffer,
 			FeatureSet: featureSet,
-			ListenPort: serverPort,
 		}
-		go func() {
-			if err := simpleSMTPServer(ctxAuth, t, props); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, props)
+		serverPort := server.Port()
 		addr := TestServerAddr + ":" + fmt.Sprint(serverPort)
 		testHookTLSConfig = func() *tls.Config { return &tls.Config{InsecureSkipVerify: true} }
 
@@ -167,23 +149,14 @@ func TestQuickSend(t *testing.T) {
 		props.BufferMutex.RUnlock()
 	})
 	t.Run("QuickSend uses stronged authentication method", func(t *testing.T) {
-		ctxAuth := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN CRAM-MD5 SCRAM-SHA-256-PLUS SCRAM-SHA-256\r\n250-8BITMIME\r\n250-DSN\r\n250-STARTTLS\r\n250 SMTPUTF8"
 		echoBuffer := bytes.NewBuffer(nil)
-		props := &serverProps{
+		props := &testserver.Config{
 			EchoBuffer: echoBuffer,
 			FeatureSet: featureSet,
-			ListenPort: serverPort,
 		}
-		go func() {
-			if err := simpleSMTPServer(ctxAuth, t, props); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, props)
+		serverPort := server.Port()
 		addr := TestServerAddr + ":" + fmt.Sprint(serverPort)
 		testHookTLSConfig = func() *tls.Config { return &tls.Config{InsecureSkipVerify: true} }
 
@@ -209,23 +182,14 @@ func TestQuickSend(t *testing.T) {
 		}
 	})
 	t.Run("QuickSend uses stronged authentication method without TLS", func(t *testing.T) {
-		ctxAuth := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN CRAM-MD5 SCRAM-SHA-256-PLUS SCRAM-SHA-256\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
 		echoBuffer := bytes.NewBuffer(nil)
-		props := &serverProps{
+		props := &testserver.Config{
 			EchoBuffer: echoBuffer,
 			FeatureSet: featureSet,
-			ListenPort: serverPort,
 		}
-		go func() {
-			if err := simpleSMTPServer(ctxAuth, t, props); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, props)
+		serverPort := server.Port()
 		addr := TestServerAddr + ":" + fmt.Sprint(serverPort)
 		testHookTLSConfig = func() *tls.Config { return &tls.Config{InsecureSkipVerify: true} }
 
@@ -251,22 +215,13 @@ func TestQuickSend(t *testing.T) {
 		}
 	})
 	t.Run("QuickSend fails during DialAndSend", func(t *testing.T) {
-		ctxAuth := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN CRAM-MD5 SCRAM-SHA-256-PLUS SCRAM-SHA-256\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		props := &serverProps{
+		props := &testserver.Config{
 			FailOnMailFrom: true,
 			FeatureSet:     featureSet,
-			ListenPort:     serverPort,
 		}
-		go func() {
-			if err := simpleSMTPServer(ctxAuth, t, props); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, props)
+		serverPort := server.Port()
 		addr := TestServerAddr + ":" + fmt.Sprint(serverPort)
 		testHookTLSConfig = func() *tls.Config { return &tls.Config{InsecureSkipVerify: true} }
 

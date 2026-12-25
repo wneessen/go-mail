@@ -5,7 +5,6 @@
 package mail
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/ecdsa"
@@ -21,14 +20,13 @@ import (
 	"os"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
+	"github.com/wneessen/go-mail/internal/testserver"
 	"github.com/wneessen/go-mail/log"
 	"github.com/wneessen/go-mail/smtp"
 )
@@ -36,8 +34,6 @@ import (
 const (
 	// DefaultHost is used as default hostname for the Client
 	DefaultHost = "127.0.0.1"
-	// TestServerProto is the protocol used for the simple SMTP test server
-	TestServerProto = "tcp"
 	// TestServerAddr is the address the simple SMTP test server listens on
 	TestServerAddr = "127.0.0.1"
 	// TestSenderValid is a test sender email address considered valid for sending test emails.
@@ -45,50 +41,6 @@ const (
 	// TestRcptValid is a test recipient email address considered valid for sending test emails.
 	TestRcptValid = "valid-to@domain.tld"
 )
-
-// TestServerPortBase is the base port for the simple SMTP test server
-var TestServerPortBase int32 = 30025
-
-// PortAdder is an atomic counter used to increment port numbers for the test SMTP server instances.
-var PortAdder atomic.Int32
-
-// localhostCert is a PEM-encoded TLS cert generated from src/crypto/tls:
-//
-//	go run generate_cert.go --rsa-bits 1024 --host 127.0.0.1,::1,example.com \
-//		--ca --start-date "Jan 1 00:00:00 1970" --duration=1000000h
-var localhostCert = []byte(`
------BEGIN CERTIFICATE-----
-MIICFDCCAX2gAwIBAgIRAK0xjnaPuNDSreeXb+z+0u4wDQYJKoZIhvcNAQELBQAw
-EjEQMA4GA1UEChMHQWNtZSBDbzAgFw03MDAxMDEwMDAwMDBaGA8yMDg0MDEyOTE2
-MDAwMFowEjEQMA4GA1UEChMHQWNtZSBDbzCBnzANBgkqhkiG9w0BAQEFAAOBjQAw
-gYkCgYEA0nFbQQuOWsjbGtejcpWz153OlziZM4bVjJ9jYruNw5n2Ry6uYQAffhqa
-JOInCmmcVe2siJglsyH9aRh6vKiobBbIUXXUU1ABd56ebAzlt0LobLlx7pZEMy30
-LqIi9E6zmL3YvdGzpYlkFRnRrqwEtWYbGBf3znO250S56CCWH2UCAwEAAaNoMGYw
-DgYDVR0PAQH/BAQDAgKkMBMGA1UdJQQMMAoGCCsGAQUFBwMBMA8GA1UdEwEB/wQF
-MAMBAf8wLgYDVR0RBCcwJYILZXhhbXBsZS5jb22HBH8AAAGHEAAAAAAAAAAAAAAA
-AAAAAAEwDQYJKoZIhvcNAQELBQADgYEAbZtDS2dVuBYvb+MnolWnCNqvw1w5Gtgi
-NmvQQPOMgM3m+oQSCPRTNGSg25e1Qbo7bgQDv8ZTnq8FgOJ/rbkyERw2JckkHpD4
-n4qcK27WkEDBtQFlPihIM8hLIuzWoi/9wygiElTy/tVL3y7fGCvY2/k1KBthtZGF
-tN8URjVmyEo=
------END CERTIFICATE-----`)
-
-// localhostKey is the private key for localhostCert.
-var localhostKey = []byte(testingKey(`
------BEGIN RSA TESTING KEY-----
-MIICXgIBAAKBgQDScVtBC45ayNsa16NylbPXnc6XOJkzhtWMn2Niu43DmfZHLq5h
-AB9+Gpok4icKaZxV7ayImCWzIf1pGHq8qKhsFshRddRTUAF3np5sDOW3QuhsuXHu
-lkQzLfQuoiL0TrOYvdi90bOliWQVGdGurAS1ZhsYF/fOc7bnRLnoIJYfZQIDAQAB
-AoGBAMst7OgpKyFV6c3JwyI/jWqxDySL3caU+RuTTBaodKAUx2ZEmNJIlx9eudLA
-kucHvoxsM/eRxlxkhdFxdBcwU6J+zqooTnhu/FE3jhrT1lPrbhfGhyKnUrB0KKMM
-VY3IQZyiehpxaeXAwoAou6TbWoTpl9t8ImAqAMY8hlULCUqlAkEA+9+Ry5FSYK/m
-542LujIcCaIGoG1/Te6Sxr3hsPagKC2rH20rDLqXwEedSFOpSS0vpzlPAzy/6Rbb
-PHTJUhNdwwJBANXkA+TkMdbJI5do9/mn//U0LfrCR9NkcoYohxfKz8JuhgRQxzF2
-6jpo3q7CdTuuRixLWVfeJzcrAyNrVcBq87cCQFkTCtOMNC7fZnCTPUv+9q1tcJyB
-vNjJu3yvoEZeIeuzouX9TJE21/33FaeDdsXbRhQEj23cqR38qFHsF1qAYNMCQQDP
-QXLEiJoClkR2orAmqjPLVhR3t2oB3INcnEjLNSq8LHyQEfXyaFfu4U9l5+fRPL2i
-jiC0k/9L5dHUsF0XZothAkEA23ddgRs+Id/HxtojqqUT27B8MT/IGNrYsp4DvS/c
-qgkeluku4GjxRlDMBuXk94xOBEinUs+p/hwP1Alll80Tpg==
------END RSA TESTING KEY-----`))
 
 // logLine represents a log entry with time, level, message, and direction details.
 type logLine struct {
@@ -103,18 +55,6 @@ type logLine struct {
 
 type logData struct {
 	Lines []logLine `json:"lines"`
-}
-
-func init() {
-	testPort := os.Getenv("TEST_BASEPORT")
-	if testPort == "" {
-		return
-	}
-	if port, err := strconv.Atoi(testPort); err == nil {
-		if port <= 65000 && port > 1023 {
-			TestServerPortBase = int32(port)
-		}
-	}
 }
 
 func TestNewClient(t *testing.T) {
@@ -1328,16 +1268,9 @@ func TestClient_SetSSLPort(t *testing.T) {
 
 func TestClient_SetDebugLog(t *testing.T) {
 	ctx := t.Context()
-	PortAdder.Add(1)
-	serverPort := int(TestServerPortBase + PortAdder.Load())
 	featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-	go func() {
-		if err := simpleSMTPServer(ctx, t, &serverProps{FeatureSet: featureSet, ListenPort: serverPort}); err != nil {
-			t.Errorf("failed to start test server: %s", err)
-			return
-		}
-	}()
-	time.Sleep(time.Millisecond * 30)
+	server := testserver.New(t, &testserver.Config{FeatureSet: featureSet})
+	serverPort := server.Port()
 
 	t.Run("SetDebugLog true", func(t *testing.T) {
 		client, err := NewClient(DefaultHost)
@@ -1811,19 +1744,11 @@ func TestClient_SetAlwaysDKIMSign(t *testing.T) {
 func TestClient_Close(t *testing.T) {
 	t.Run("connect and close the Client", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -1848,19 +1773,11 @@ func TestClient_Close(t *testing.T) {
 	})
 	t.Run("connect and double close the Client", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -1888,20 +1805,12 @@ func TestClient_Close(t *testing.T) {
 	})
 	t.Run("test server will let close fail", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FailOnQuit: true,
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FailOnQuit: true,
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -1937,16 +1846,9 @@ func TestClient_Close(t *testing.T) {
 
 func TestClient_DialWithContext(t *testing.T) {
 	ctx := t.Context()
-	PortAdder.Add(1)
-	serverPort := int(TestServerPortBase + PortAdder.Load())
 	featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-	go func() {
-		if err := simpleSMTPServer(ctx, t, &serverProps{FeatureSet: featureSet, ListenPort: serverPort}); err != nil {
-			t.Errorf("failed to start test server: %s", err)
-			return
-		}
-	}()
-	time.Sleep(time.Millisecond * 30)
+	server := testserver.New(t, &testserver.Config{FeatureSet: featureSet})
+	serverPort := server.Port()
 
 	t.Run("connect and check connection", func(t *testing.T) {
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
@@ -2057,22 +1959,13 @@ func TestClient_DialWithContext(t *testing.T) {
 		}
 	})
 	t.Run("connect should fail on HELO", func(t *testing.T) {
-		ctxFail, cancelFail := context.WithCancel(ctx)
-		defer cancelFail()
-		PortAdder.Add(1)
-		failServerPort := int(TestServerPortBase + PortAdder.Load())
 		failFeatureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctxFail, t, &serverProps{
-				FailOnHelo: true,
-				FeatureSet: failFeatureSet,
-				ListenPort: failServerPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FailOnEHLO: true,
+			FailOnHELO: true,
+			FeatureSet: failFeatureSet,
+		})
+		failServerPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -2089,22 +1982,12 @@ func TestClient_DialWithContext(t *testing.T) {
 		}
 	})
 	t.Run("connect with failing auth", func(t *testing.T) {
-		ctxAuth, cancelAuth := context.WithCancel(ctx)
-		defer cancelAuth()
-		PortAdder.Add(1)
-		authServerPort := int(TestServerPortBase + PortAdder.Load())
 		authFeatureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250-STARTTLS\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctxAuth, t, &serverProps{
-				FailOnAuth: true,
-				FeatureSet: authFeatureSet,
-				ListenPort: authServerPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FailOnAuth: true,
+			FeatureSet: authFeatureSet,
+		})
+		authServerPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -2119,21 +2002,11 @@ func TestClient_DialWithContext(t *testing.T) {
 		}
 	})
 	t.Run("connect with STARTTLS", func(t *testing.T) {
-		ctxTLS, cancelTLS := context.WithCancel(ctx)
-		defer cancelTLS()
-		PortAdder.Add(1)
-		tlsServerPort := int(TestServerPortBase + PortAdder.Load())
 		tlsFeatureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250-STARTTLS\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctxTLS, t, &serverProps{
-				FeatureSet: tlsFeatureSet,
-				ListenPort: tlsServerPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: tlsFeatureSet,
+		})
+		tlsServerPort := server.Port()
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
 
@@ -2153,21 +2026,11 @@ func TestClient_DialWithContext(t *testing.T) {
 		}
 	})
 	t.Run("connect with STARTTLS Opportunisticly", func(t *testing.T) {
-		ctxTLS, cancelTLS := context.WithCancel(ctx)
-		defer cancelTLS()
-		PortAdder.Add(1)
-		tlsServerPort := int(TestServerPortBase + PortAdder.Load())
 		tlsFeatureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250-STARTTLS\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctxTLS, t, &serverProps{
-				FeatureSet: tlsFeatureSet,
-				ListenPort: tlsServerPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: tlsFeatureSet,
+		})
+		tlsServerPort := server.Port()
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
 
@@ -2187,22 +2050,12 @@ func TestClient_DialWithContext(t *testing.T) {
 		}
 	})
 	t.Run("connect with STARTTLS but fail", func(t *testing.T) {
-		ctxTLS, cancelTLS := context.WithCancel(ctx)
-		defer cancelTLS()
-		PortAdder.Add(1)
-		tlsServerPort := int(TestServerPortBase + PortAdder.Load())
 		tlsFeatureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250-STARTTLS\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctxTLS, t, &serverProps{
-				FailOnSTARTTLS: true,
-				FeatureSet:     tlsFeatureSet,
-				ListenPort:     tlsServerPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FailOnSTARTTLS: true,
+			FeatureSet:     tlsFeatureSet,
+		})
+		tlsServerPort := server.Port()
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
 
@@ -2218,21 +2071,11 @@ func TestClient_DialWithContext(t *testing.T) {
 		}
 	})
 	t.Run("want STARTTLS, but server does not support it", func(t *testing.T) {
-		ctxTLS, cancelTLS := context.WithCancel(ctx)
-		defer cancelTLS()
-		PortAdder.Add(1)
-		tlsServerPort := int(TestServerPortBase + PortAdder.Load())
 		tlsFeatureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctxTLS, t, &serverProps{
-				FeatureSet: tlsFeatureSet,
-				ListenPort: tlsServerPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: tlsFeatureSet,
+		})
+		tlsServerPort := server.Port()
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
 
@@ -2248,22 +2091,12 @@ func TestClient_DialWithContext(t *testing.T) {
 		}
 	})
 	t.Run("connect with SSL", func(t *testing.T) {
-		ctxSSL, cancelSSL := context.WithCancel(ctx)
-		defer cancelSSL()
-		PortAdder.Add(1)
-		sslServerPort := int(TestServerPortBase + PortAdder.Load())
 		sslFeatureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctxSSL, t, &serverProps{
-				SSLListener: true,
-				FeatureSet:  sslFeatureSet,
-				ListenPort:  sslServerPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			SSLListener: true,
+			FeatureSet:  sslFeatureSet,
+		})
+		sslServerPort := server.Port()
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
 
@@ -2286,22 +2119,12 @@ func TestClient_DialWithContext(t *testing.T) {
 		}
 	})
 	t.Run("dialing a TLS server with no TLS runs into deadlock", func(t *testing.T) {
-		ctxSSL, cancelSSL := context.WithCancel(ctx)
-		defer cancelSSL()
-		PortAdder.Add(1)
-		sslServerPort := int(TestServerPortBase + PortAdder.Load())
 		sslFeatureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctxSSL, t, &serverProps{
-				SSLListener: true,
-				FeatureSet:  sslFeatureSet,
-				ListenPort:  sslServerPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			SSLListener: true,
+			FeatureSet:  sslFeatureSet,
+		})
+		sslServerPort := server.Port()
 		testDeadlock := time.Second * 2
 		dialTimeout := time.Millisecond * 300
 
@@ -2332,16 +2155,9 @@ func TestClient_DialWithContext(t *testing.T) {
 func TestClient_Reset(t *testing.T) {
 	t.Run("reset client", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{FeatureSet: featureSet, ListenPort: serverPort}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{FeatureSet: featureSet})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -2368,16 +2184,9 @@ func TestClient_Reset(t *testing.T) {
 	})
 	t.Run("reset should fail on disconnected client", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{FeatureSet: featureSet, ListenPort: serverPort}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{FeatureSet: featureSet})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -2402,20 +2211,12 @@ func TestClient_Reset(t *testing.T) {
 	})
 	t.Run("reset with server failure", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FailOnReset: true,
-				FeatureSet:  featureSet,
-				ListenPort:  serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FailOnReset: true,
+			FeatureSet:  featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -2445,20 +2246,11 @@ func TestClient_Reset(t *testing.T) {
 func TestClient_DialAndSendWithContext(t *testing.T) {
 	message := testMessage(t)
 	t.Run("DialAndSend", func(t *testing.T) {
-		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		client, err := NewClient(DefaultHost, WithTLSPolicy(NoTLS), WithPort(serverPort))
 		if err != nil {
@@ -2474,19 +2266,11 @@ func TestClient_DialAndSendWithContext(t *testing.T) {
 	})
 	t.Run("DialAndSendWithContext", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -2506,19 +2290,11 @@ func TestClient_DialAndSendWithContext(t *testing.T) {
 	// https://github.com/wneessen/go-mail/commit/4641da450f5e3b3726e01b1cf03c88361cf49c8f
 	t.Run("DialAndSendWithContext with nil messages", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -2537,20 +2313,13 @@ func TestClient_DialAndSendWithContext(t *testing.T) {
 	})
 	t.Run("DialAndSendWithContext fail on dial", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FailOnHelo: true,
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FailOnEHLO: true,
+			FailOnHELO: true,
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -2565,20 +2334,12 @@ func TestClient_DialAndSendWithContext(t *testing.T) {
 	})
 	t.Run("DialAndSendWithContext fail on close", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FailOnQuit: true,
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FailOnQuit: true,
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -2611,20 +2372,12 @@ func TestClient_DialAndSendWithContext(t *testing.T) {
 	})
 	t.Run("DialAndSendWithContext fail on send", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FailOnDataClose: true,
-				FeatureSet:      featureSet,
-				ListenPort:      serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FailOnDataClose: true,
+			FeatureSet:      featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -2640,19 +2393,11 @@ func TestClient_DialAndSendWithContext(t *testing.T) {
 	// https://github.com/wneessen/go-mail/issues/380
 	t.Run("concurrent sending via DialAndSendWithContext", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		client, err := NewClient(DefaultHost, WithPort(serverPort), WithTLSPolicy(NoTLS))
 		if err != nil {
@@ -2676,20 +2421,11 @@ func TestClient_DialAndSendWithContext(t *testing.T) {
 	})
 	// https://github.com/wneessen/go-mail/issues/385
 	t.Run("concurrent sending via DialAndSendWithContext on receiver func", func(t *testing.T) {
-		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		client, err := NewClient(DefaultHost, WithPort(serverPort), WithTLSPolicy(NoTLS))
 		if err != nil {
@@ -2741,19 +2477,11 @@ func TestClient_auth(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name+" should succeed", func(t *testing.T) {
 			ctx := t.Context()
-			PortAdder.Add(1)
-			serverPort := int(TestServerPortBase + PortAdder.Load())
 			featureSet := "250-AUTH " + tt.name + "\r\n250-STARTTLS\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-			go func() {
-				if err := simpleSMTPServer(ctx, t, &serverProps{
-					FeatureSet: featureSet,
-					ListenPort: serverPort,
-				}); err != nil {
-					t.Errorf("failed to start test server: %s", err)
-					return
-				}
-			}()
-			time.Sleep(time.Millisecond * 30)
+			server := testserver.New(t, &testserver.Config{
+				FeatureSet: featureSet,
+			})
+			serverPort := server.Port()
 
 			ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 			t.Cleanup(cancelDial)
@@ -2777,20 +2505,12 @@ func TestClient_auth(t *testing.T) {
 		})
 		t.Run(tt.name+" should fail", func(t *testing.T) {
 			ctx := t.Context()
-			PortAdder.Add(1)
-			serverPort := int(TestServerPortBase + PortAdder.Load())
 			featureSet := "250-AUTH " + tt.name + "\r\n250-STARTTLS\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-			go func() {
-				if err := simpleSMTPServer(ctx, t, &serverProps{
-					FailOnAuth: true,
-					FeatureSet: featureSet,
-					ListenPort: serverPort,
-				}); err != nil {
-					t.Errorf("failed to start test server: %s", err)
-					return
-				}
-			}()
-			time.Sleep(time.Millisecond * 30)
+			server := testserver.New(t, &testserver.Config{
+				FailOnAuth: true,
+				FeatureSet: featureSet,
+			})
+			serverPort := server.Port()
 
 			ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 			t.Cleanup(cancelDial)
@@ -2807,19 +2527,11 @@ func TestClient_auth(t *testing.T) {
 		})
 		t.Run(tt.name+" should fail as unspported", func(t *testing.T) {
 			ctx := t.Context()
-			PortAdder.Add(1)
-			serverPort := int(TestServerPortBase + PortAdder.Load())
 			featureSet := "250-AUTH UNKNOWN\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
-			go func() {
-				if err := simpleSMTPServer(ctx, t, &serverProps{
-					FeatureSet: featureSet,
-					ListenPort: serverPort,
-				}); err != nil {
-					t.Errorf("failed to start test server: %s", err)
-					return
-				}
-			}()
-			time.Sleep(time.Millisecond * 30)
+			server := testserver.New(t, &testserver.Config{
+				FeatureSet: featureSet,
+			})
+			serverPort := server.Port()
 
 			ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 			t.Cleanup(cancelDial)
@@ -2837,19 +2549,11 @@ func TestClient_auth(t *testing.T) {
 	}
 	t.Run("auth is not supported at all", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -2866,19 +2570,11 @@ func TestClient_auth(t *testing.T) {
 	})
 	t.Run("SCRAM-X-PLUS on non TLS connection should fail", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH SCRAM-SHA-256-PLUS\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -2895,19 +2591,11 @@ func TestClient_auth(t *testing.T) {
 	})
 	t.Run("XOAUTH2 on non TLS connection should fail", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH XOAUTH2\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -2925,19 +2613,11 @@ func TestClient_auth(t *testing.T) {
 	})
 	t.Run("unknown auth type should fail", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH UNKNOWN\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -2955,19 +2635,11 @@ func TestClient_auth(t *testing.T) {
 	// https://github.com/wneessen/go-mail/issues/428
 	t.Run("auth with custom auth type should succeed", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH CUSTOM\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -2989,19 +2661,11 @@ func TestClient_auth(t *testing.T) {
 	// https://github.com/wneessen/go-mail/issues/428
 	t.Run("auth with custom auth type should fail", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH UNKNOWN\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -3019,19 +2683,11 @@ func TestClient_auth(t *testing.T) {
 	// https://github.com/wneessen/go-mail/issues/428
 	t.Run("auth with custom auth type overridden by SetCustomAuth", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH CUSTOM\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -3052,19 +2708,11 @@ func TestClient_auth(t *testing.T) {
 	})
 	t.Run("auth with opportunistic SMTP auth", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH GSSAPI NTLM\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -3088,19 +2736,11 @@ func TestClient_auth(t *testing.T) {
 	})
 	t.Run("auth with opportunistic SMTP auth falls back to autodiscover", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH GSSAPI NTLM\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -3124,19 +2764,11 @@ func TestClient_auth(t *testing.T) {
 	})
 	t.Run("auth with opportunistic SMTP auth on non-enc auth modes works", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH NTLM LOGIN PLAIN\r\n250-8BITMIME\r\n250-STARTTLS\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -3282,19 +2914,11 @@ func TestClient_Send(t *testing.T) {
 	message := testMessage(t)
 	t.Run("connect and send email", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -3322,19 +2946,11 @@ func TestClient_Send(t *testing.T) {
 	// https://github.com/wneessen/go-mail/commit/4641da450f5e3b3726e01b1cf03c88361cf49c8f
 	t.Run("connect and try to send email but message is nil", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -3377,19 +2993,11 @@ func TestClient_Send(t *testing.T) {
 	})
 	t.Run("concurrent sending on a single client connection", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -3439,19 +3047,11 @@ func TestClient_Send(t *testing.T) {
 func TestClient_DialToSMTPClientWithContext(t *testing.T) {
 	t.Run("establish a new client connection", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -3514,31 +3114,16 @@ func TestClient_DialToSMTPClientWithContext(t *testing.T) {
 	})
 	t.Run("dial to Unix domain socket", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		props := &serverProps{
+		server := testserver.New(t, &testserver.Config{
 			FeatureSet: featureSet,
-			ListenPort: serverPort,
 			UnixSocket: true,
-		}
-		go func() {
-			if err := simpleSMTPServer(ctx, t, props); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		})
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
-		t.Cleanup(func() {
-			if err := os.RemoveAll(props.UnixSocketPath); err != nil {
-				t.Errorf("failed to remove unix socket: %s", err)
-			}
-		})
 
-		client, err := NewClient("unix://"+props.UnixSocketPath+"/server.sock", WithTLSPolicy(NoTLS))
+		client, err := NewClient("unix://"+server.Addr(), WithTLSPolicy(NoTLS))
 		if err != nil {
 			t.Fatalf("failed to create new client: %s", err)
 		}
@@ -3575,32 +3160,32 @@ func TestClient_DialToSMTPClientWithContext(t *testing.T) {
 	t.Run("dial closes the connection on failure", func(t *testing.T) {
 		tests := []struct {
 			name  string
-			props *serverProps
+			props *testserver.Config
 			opts  []Option
 		}{
 			{
 				name:  "fail on HELO",
-				props: &serverProps{FailOnHelo: true, FeatureSet: "250 SMTPUTF8"},
+				props: &testserver.Config{FailOnEHLO: true, FailOnHELO: true, FeatureSet: "250 SMTPUTF8"},
 				opts:  []Option{WithTLSPolicy(NoTLS)},
 			},
 			{
 				name:  "want STARTTLS, but server does not support it",
-				props: &serverProps{FeatureSet: "250-8BITMIME\r\n250 SMTPUTF8"},
+				props: &testserver.Config{FeatureSet: "250-8BITMIME\r\n250 SMTPUTF8"},
 				opts:  []Option{WithTLSPolicy(TLSMandatory)},
 			},
 			{
 				name:  "fail on STARTTLS",
-				props: &serverProps{FailOnSTARTTLS: true, FeatureSet: "250-STARTTLS\r\n250 SMTPUTF8"},
+				props: &testserver.Config{FailOnSTARTTLS: true, FeatureSet: "250-STARTTLS\r\n250 SMTPUTF8"},
 				opts:  []Option{WithTLSPolicy(TLSMandatory)},
 			},
 			{
 				name:  "fail on TLS handshake with untrusted certificate",
-				props: &serverProps{FeatureSet: "250-STARTTLS\r\n250 SMTPUTF8"},
+				props: &testserver.Config{FeatureSet: "250-STARTTLS\r\n250 SMTPUTF8"},
 				opts:  []Option{WithTLSPolicy(TLSMandatory)},
 			},
 			{
 				name:  "server does not support SMTP AUTH",
-				props: &serverProps{FeatureSet: "250-8BITMIME\r\n250 SMTPUTF8"},
+				props: &testserver.Config{FeatureSet: "250-8BITMIME\r\n250 SMTPUTF8"},
 				opts: []Option{
 					WithTLSPolicy(NoTLS), WithSMTPAuth(SMTPAuthPlainNoEnc), WithUsername("test"),
 					WithPassword("password"),
@@ -3608,7 +3193,7 @@ func TestClient_DialToSMTPClientWithContext(t *testing.T) {
 			},
 			{
 				name:  "server does not support the SMTP AUTH type",
-				props: &serverProps{FeatureSet: "250-AUTH LOGIN\r\n250 SMTPUTF8"},
+				props: &testserver.Config{FeatureSet: "250-AUTH LOGIN\r\n250 SMTPUTF8"},
 				opts: []Option{
 					WithTLSPolicy(NoTLS), WithSMTPAuth(SMTPAuthPlainNoEnc), WithUsername("test"),
 					WithPassword("password"),
@@ -3616,7 +3201,7 @@ func TestClient_DialToSMTPClientWithContext(t *testing.T) {
 			},
 			{
 				name:  "fail on AUTH and QUIT",
-				props: &serverProps{FailOnAuth: true, FailOnQuit: true, FeatureSet: "250-AUTH PLAIN\r\n250 SMTPUTF8"},
+				props: &testserver.Config{FailOnAuth: true, FailOnQuit: true, FeatureSet: "250-AUTH PLAIN\r\n250 SMTPUTF8"},
 				opts: []Option{
 					WithTLSPolicy(NoTLS), WithSMTPAuth(SMTPAuthPlainNoEnc), WithUsername("test"),
 					WithPassword("password"),
@@ -3626,19 +3211,9 @@ func TestClient_DialToSMTPClientWithContext(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				ctx := t.Context()
-				ctxServer, cancelServer := context.WithCancel(ctx)
-				defer cancelServer()
-				PortAdder.Add(1)
-				serverPort := int(TestServerPortBase + PortAdder.Load())
-				tt.props.ListenPort = serverPort
 				tt.props.ClientClosed = make(chan struct{}, 1)
-				go func() {
-					if err := simpleSMTPServer(ctxServer, t, tt.props); err != nil {
-						t.Errorf("failed to start test server: %s", err)
-						return
-					}
-				}()
-				time.Sleep(time.Millisecond * 30)
+				server := testserver.New(t, tt.props)
+				serverPort := server.Port()
 				ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 				t.Cleanup(cancelDial)
 
@@ -3666,19 +3241,11 @@ func TestClient_DialToSMTPClientWithContext(t *testing.T) {
 func TestClient_sendSingleMsg(t *testing.T) {
 	t.Run("connect and send email", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		message := testMessage(t)
 
@@ -3707,19 +3274,11 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("server does not support 8BITMIME", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		message := testMessage(t)
 		message.SetEncoding(NoEncoding)
@@ -3749,19 +3308,11 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("fail on invalid sender address", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		message := testMessage(t)
 		message.addrHeader["From"] = []*mail.Address{
@@ -3800,19 +3351,11 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("fail with no sender address", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		message := testMessage(t)
 		message.addrHeader["From"] = nil
@@ -3849,19 +3392,11 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("fail with no recipient addresses", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		message := testMessage(t)
 		message.addrHeader["To"] = nil
@@ -3898,20 +3433,12 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("connect and send email with DSN", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-				SupportDSN: true,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+			SupportDSN: true,
+		})
+		serverPort := server.Port()
 
 		message := testMessage(t)
 
@@ -3940,20 +3467,12 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("connect and send email but fail on reset", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FailOnReset: true,
-				FeatureSet:  featureSet,
-				ListenPort:  serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FailOnReset: true,
+			FeatureSet:  featureSet,
+		})
+		serverPort := server.Port()
 
 		message := testMessage(t)
 
@@ -3989,20 +3508,12 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("RSET is failing but we skip it with noRset", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FailOnReset: true,
-				FeatureSet:  featureSet,
-				ListenPort:  serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FailOnReset: true,
+			FeatureSet:  featureSet,
+		})
+		serverPort := server.Port()
 
 		message := testMessage(t)
 
@@ -4032,20 +3543,12 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("connect and send email but with mix of valid and invalid rcpts", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FailOnReset: true,
-				FeatureSet:  featureSet,
-				ListenPort:  serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FailOnReset: true,
+			FeatureSet:  featureSet,
+		})
+		serverPort := server.Port()
 
 		message := testMessage(t)
 		message.addrHeader["To"] = append(message.addrHeader["To"], &mail.Address{Name: "invalid", Address: "invalid"})
@@ -4082,21 +3585,13 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("connect and send email but fail on mail to and reset", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FailOnMailFrom: true,
-				FailOnReset:    true,
-				FeatureSet:     featureSet,
-				ListenPort:     serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FailOnMailFrom: true,
+			FailOnReset:    true,
+			FeatureSet:     featureSet,
+		})
+		serverPort := server.Port()
 
 		message := testMessage(t)
 
@@ -4132,20 +3627,12 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("connect and send email but fail on data init", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FailOnDataInit: true,
-				FeatureSet:     featureSet,
-				ListenPort:     serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FailOnDataInit: true,
+			FeatureSet:     featureSet,
+		})
+		serverPort := server.Port()
 
 		message := testMessage(t)
 
@@ -4181,20 +3668,12 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("connect and send email but fail on data close", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FailOnDataClose: true,
-				FeatureSet:      featureSet,
-				ListenPort:      serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FailOnDataClose: true,
+			FeatureSet:      featureSet,
+		})
+		serverPort := server.Port()
 
 		message := testMessage(t)
 
@@ -4230,20 +3709,12 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("error code and enhanced status code support", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-ENHANCEDSTATUSCODES\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FailOnMailFrom: true,
-				FeatureSet:     featureSet,
-				ListenPort:     serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FailOnMailFrom: true,
+			FeatureSet:     featureSet,
+		})
+		serverPort := server.Port()
 
 		message := testMessage(t)
 
@@ -4282,19 +3753,11 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	})
 	t.Run("DKIM signed message", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-ENHANCEDSTATUSCODES\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		privKey, err := PrivKeyFromPEM(testKeyRSA)
 		if err != nil {
@@ -4378,16 +3841,9 @@ func TestNewClientNewVersionsOnly(t *testing.T) {
 
 func TestClient_DialWithContextNewVersionsOnly(t *testing.T) {
 	ctx := t.Context()
-	PortAdder.Add(1)
-	serverPort := int(TestServerPortBase + PortAdder.Load())
 	featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-	go func() {
-		if err := simpleSMTPServer(ctx, t, &serverProps{FeatureSet: featureSet, ListenPort: serverPort}); err != nil {
-			t.Errorf("failed to start test server: %s", err)
-			return
-		}
-	}()
-	time.Sleep(time.Millisecond * 30)
+	server := testserver.New(t, &testserver.Config{FeatureSet: featureSet})
+	serverPort := server.Port()
 	t.Run("connect with full debug logging and auth logging", func(t *testing.T) {
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -4435,16 +3891,9 @@ func TestClient_SendWithSMTPClient(t *testing.T) {
 
 	t.Run("sending with normal client should succeed", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{FeatureSet: featureSet, ListenPort: serverPort}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{FeatureSet: featureSet})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -4471,20 +3920,12 @@ func TestClient_SendWithSMTPClient(t *testing.T) {
 	})
 	t.Run("sending should return a send error on connection test", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-AUTH PLAIN\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-				FailOnNoop: true,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+			FailOnNoop: true,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -4523,19 +3964,11 @@ func TestClient_SendWithSMTPClient(t *testing.T) {
 func TestClient_checkConn(t *testing.T) {
 	t.Run("connection is alive", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -4562,20 +3995,12 @@ func TestClient_checkConn(t *testing.T) {
 	})
 	t.Run("connection should fail on noop", func(t *testing.T) {
 		ctx := t.Context()
-		PortAdder.Add(1)
-		serverPort := int(TestServerPortBase + PortAdder.Load())
 		featureSet := "250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8"
-		go func() {
-			if err := simpleSMTPServer(ctx, t, &serverProps{
-				FailOnNoop: true,
-				FeatureSet: featureSet,
-				ListenPort: serverPort,
-			}); err != nil {
-				t.Errorf("failed to start test server: %s", err)
-				return
-			}
-		}()
-		time.Sleep(time.Millisecond * 30)
+		server := testserver.New(t, &testserver.Config{
+			FailOnNoop: true,
+			FeatureSet: featureSet,
+		})
+		serverPort := server.Port()
 
 		ctxDial, cancelDial := context.WithTimeout(ctx, time.Millisecond*500)
 		t.Cleanup(cancelDial)
@@ -4768,23 +4193,12 @@ func TestClient_onlinetests(t *testing.T) {
 func TestOpportunisticAuthConcurrentDataRace(t *testing.T) {
 	ctx := t.Context()
 
-	props := &serverProps{
+	server := testserver.New(t, &testserver.Config{
 		FeatureSet: "250-AUTH CRAM-MD5\r\n250-8BITMIME\r\n250-DSN\r\n250 SMTPUTF8",
-		IsTLS:      true,
-	}
-
-	dialFunc := func(context.Context, string, string) (net.Conn, error) {
-		clientConn, serverConn := net.Pipe()
-		go func() {
-			defer func() { _ = serverConn.Close() }()
-			_, _ = serverConn.Write([]byte("220 go-mail test server ready ESMTP\r\n"))
-			handleTestServerConnection(serverConn, t, props)
-		}()
-		return clientConn, nil
-	}
+	})
 
 	client, err := NewClient(DefaultHost,
-		WithDialContextFunc(dialFunc),
+		WithPort(server.Port()),
 		WithTLSPolicy(NoTLS),
 		WithUsername("toni"),
 		WithPassword("tester"),
@@ -4941,268 +4355,4 @@ func testMessage(t *testing.T, opts ...MsgOption) *Msg {
 	message.Subject("Testmail")
 	message.SetBodyString(TypeTextPlain, "Testmail")
 	return message
-}
-
-// testingKey replaces the substring "TESTING KEY" with "PRIVATE KEY" in the given string s.
-func testingKey(s string) string { return strings.ReplaceAll(s, "TESTING KEY", "PRIVATE KEY") }
-
-// serverProps represents the configuration properties for the SMTP server.
-type serverProps struct {
-	BufferMutex     sync.RWMutex
-	ClientClosed    chan struct{}
-	EchoBuffer      io.Writer
-	FailOnAuth      bool
-	FailOnDataInit  bool
-	FailOnDataClose bool
-	FailOnHelo      bool
-	FailOnMailFrom  bool
-	FailOnNoop      bool
-	FailOnQuit      bool
-	FailOnReset     bool
-	FailOnSTARTTLS  bool
-	FailTemp        bool
-	FeatureSet      string
-	ListenPort      int
-	SSLListener     bool
-	IsTLS           bool
-	SupportDSN      bool
-	UnixSocket      bool
-	UnixSocketPath  string
-}
-
-// simpleSMTPServer starts a simple TCP server that resonds to SMTP commands.
-// The provided featureSet represents in what the server responds to EHLO command
-// failReset controls if a RSET succeeds
-func simpleSMTPServer(ctx context.Context, t *testing.T, props *serverProps) error {
-	t.Helper()
-	if props == nil {
-		return fmt.Errorf("no server properties provided")
-	}
-
-	var listener net.Listener
-	var err error
-	switch {
-	case props.UnixSocket:
-		path, perr := os.MkdirTemp("", "go-mail-server-*")
-		if perr != nil {
-			return fmt.Errorf("failed to create temp directory: %w", perr)
-		}
-		listener, err = net.Listen("unix", path+"/server.sock")
-		props.UnixSocketPath = path
-	case props.SSLListener:
-		keypair, kerr := tls.X509KeyPair(localhostCert, localhostKey)
-		if kerr != nil {
-			return fmt.Errorf("failed to read TLS keypair: %w", kerr)
-		}
-		tlsConfig := &tls.Config{Certificates: []tls.Certificate{keypair}}
-		listener, err = tls.Listen(TestServerProto, fmt.Sprintf("%s:%d", TestServerAddr, props.ListenPort),
-			tlsConfig)
-	default:
-		listener, err = net.Listen(TestServerProto, fmt.Sprintf("%s:%d", TestServerAddr, props.ListenPort))
-	}
-	if err != nil {
-		return fmt.Errorf("unable to listen on %s://%s: %w (SSL: %t)", TestServerProto, TestServerAddr, err,
-			props.SSLListener)
-	}
-
-	defer func() {
-		if err := listener.Close(); err != nil {
-			t.Logf("failed to close listener: %s", err)
-		}
-	}()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		default:
-			connection, err := listener.Accept()
-			var opErr *net.OpError
-			if err != nil {
-				if errors.As(err, &opErr) && opErr.Temporary() {
-					continue
-				}
-				return fmt.Errorf("unable to accept connection: %w", err)
-			}
-			handleTestServerConnection(connection, t, props)
-		}
-	}
-}
-
-func handleTestServerConnection(connection net.Conn, t *testing.T, props *serverProps) {
-	t.Helper()
-	if !props.IsTLS {
-		t.Cleanup(func() {
-			if err := connection.Close(); err != nil {
-				t.Logf("failed to close connection: %s", err)
-			}
-		})
-	}
-
-	reader := bufio.NewReader(connection)
-	writer := bufio.NewWriter(connection)
-
-	writeLine := func(data string) {
-		_, err := writer.WriteString(data + "\r\n")
-		if err != nil {
-			t.Logf("failed to write line: %s", err)
-		}
-		if props.EchoBuffer != nil {
-			props.BufferMutex.Lock()
-			if _, berr := props.EchoBuffer.Write([]byte(data + "\r\n")); berr != nil {
-				t.Errorf("failed write to echo buffer: %s", berr)
-			}
-			props.BufferMutex.Unlock()
-		}
-		_ = writer.Flush()
-	}
-	writeOK := func() {
-		writeLine("250 2.0.0 OK")
-	}
-
-	if !props.IsTLS {
-		writeLine("220 go-mail test server ready ESMTP")
-	}
-
-	for {
-		data, err := reader.ReadString('\n')
-		if err != nil {
-			if props.ClientClosed != nil && (errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET)) {
-				select {
-				case props.ClientClosed <- struct{}{}:
-				default:
-				}
-			}
-			break
-		}
-		time.Sleep(time.Millisecond)
-		if props.EchoBuffer != nil {
-			props.BufferMutex.Lock()
-			if _, berr := props.EchoBuffer.Write([]byte(data)); berr != nil {
-				t.Errorf("failed write to echo buffer: %s", berr)
-			}
-			props.BufferMutex.Unlock()
-		}
-
-		var datastring string
-		data = strings.TrimSpace(data)
-		switch {
-		case strings.HasPrefix(data, "EHLO"), strings.HasPrefix(data, "HELO"):
-			if len(strings.Split(data, " ")) != 2 {
-				writeLine("501 Syntax: EHLO hostname")
-				break
-			}
-			if props.FailOnHelo {
-				writeLine("500 5.5.2 Error: fail on HELO")
-				break
-			}
-			writeLine("250-localhost.localdomain\r\n" + props.FeatureSet)
-		case strings.HasPrefix(data, "MAIL FROM:"):
-			if props.FailOnMailFrom {
-				writeLine("500 5.5.2 Error: fail on MAIL FROM")
-				break
-			}
-			from := strings.TrimPrefix(data, "MAIL FROM:")
-			from = strings.ReplaceAll(from, "BODY=8BITMIME", "")
-			from = strings.ReplaceAll(from, "SMTPUTF8", "")
-			if props.SupportDSN {
-				from = strings.ReplaceAll(from, "RET=FULL", "")
-			}
-			from = strings.TrimSpace(from)
-			if !strings.EqualFold(from, "<valid-from@domain.tld>") {
-				writeLine(fmt.Sprintf("503 5.1.2 Invalid from: %s", from))
-				break
-			}
-			writeOK()
-		case strings.HasPrefix(data, "RCPT TO:"):
-			to := strings.TrimPrefix(data, "RCPT TO:")
-			if props.SupportDSN {
-				to = strings.ReplaceAll(to, "NOTIFY=FAILURE,SUCCESS", "")
-			}
-			to = strings.TrimSpace(to)
-			if !strings.EqualFold(to, "<valid-to@domain.tld>") {
-				writeLine(fmt.Sprintf("500 5.1.2 Invalid to: %s", to))
-				break
-			}
-			writeOK()
-		case strings.HasPrefix(data, "AUTH"):
-			if props.FailOnAuth {
-				writeLine("535 5.7.8 Error: authentication failed")
-				break
-			}
-			writeLine("235 2.7.0 Authentication successful")
-		case strings.EqualFold(data, "DATA"):
-			if props.FailOnDataInit {
-				writeLine("503 5.5.1 Error: fail on DATA init")
-				break
-			}
-			writeLine("354 End data with <CR><LF>.<CR><LF>")
-			for {
-				ddata, derr := reader.ReadString('\n')
-				if derr != nil {
-					t.Logf("failed to read data from connection: %s", derr)
-					break
-				}
-				if props.EchoBuffer != nil {
-					props.BufferMutex.Lock()
-					if _, berr := props.EchoBuffer.Write([]byte(ddata)); berr != nil {
-						t.Errorf("failed write to echo buffer: %s", berr)
-					}
-					props.BufferMutex.Unlock()
-				}
-				ddata = strings.TrimSpace(ddata)
-				if ddata == "." {
-					if props.FailOnDataClose {
-						writeLine("500 5.0.0 Error during DATA transmission")
-						break
-					}
-					if props.FailTemp {
-						writeLine("451 4.3.0 Error: fail on DATA close")
-						break
-					}
-					writeLine("250 2.0.0 Ok: queued as 1234567890")
-					break
-				}
-				datastring += ddata + "\n"
-			}
-		case strings.EqualFold(data, "noop"):
-			if props.FailOnNoop {
-				writeLine("500 5.0.0 Error: fail on NOOP")
-				break
-			}
-			writeOK()
-		case strings.EqualFold(data, "vrfy"):
-			writeOK()
-		case strings.EqualFold(data, "rset"):
-			if props.FailOnReset {
-				writeLine("500 5.1.2 Error: reset failed")
-				break
-			}
-			writeOK()
-		case strings.EqualFold(data, "quit"):
-			if props.FailOnQuit {
-				writeLine("500 5.1.2 Error: quit failed")
-				break
-			}
-			writeLine("221 2.0.0 Bye")
-			return
-		case strings.EqualFold(data, "starttls"):
-			if props.FailOnSTARTTLS {
-				writeLine("500 5.1.2 Error: starttls failed")
-				break
-			}
-			keypair, err := tls.X509KeyPair(localhostCert, localhostKey)
-			if err != nil {
-				writeLine("500 5.1.2 Error: starttls failed - " + err.Error())
-				break
-			}
-			writeLine("220 Ready to start TLS")
-			tlsConfig := &tls.Config{Certificates: []tls.Certificate{keypair}}
-			connection = tls.Server(connection, tlsConfig)
-			props.IsTLS = true
-			handleTestServerConnection(connection, t, props)
-		default:
-			writeLine("500 5.5.2 Error: bad syntax")
-		}
-	}
 }

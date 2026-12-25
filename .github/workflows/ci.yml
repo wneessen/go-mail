@@ -33,7 +33,6 @@ jobs:
       PERFORM_ONLINE_TEST: ${{ vars.PERFORM_ONLINE_TEST }}
       PERFORM_UNIX_OPEN_WRITE_TESTS: ${{ vars.PERFORM_UNIX_OPEN_WRITE_TESTS }}
       PERFORM_SENDMAIL_TESTS: ${{ vars.PERFORM_SENDMAIL_TESTS }}
-      TEST_BASEPORT: ${{ vars.TEST_BASEPORT }}
       TEST_HOST: ${{ secrets.TEST_HOST }}
       TEST_USER: ${{ secrets.TEST_USER }}
       TEST_PASS: ${{ secrets.TEST_PASS }}
@@ -133,8 +132,6 @@ jobs:
             go: "1.27"
             allow_fail: true
     continue-on-error: ${{ matrix.allow_fail == true }}
-    env:
-      TEST_BASEPORT: ${{ vars.TEST_BASEPORT }}
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -153,8 +150,6 @@ jobs:
   test-fbsd:
     name: Test on latest FreeBSD
     runs-on: ubuntu-latest
-    env:
-      TEST_BASEPORT: ${{ vars.TEST_BASEPORT }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@61b9e3751b92087fd0b06925ba6dd6314e06f089 # master
@@ -220,8 +215,6 @@ jobs:
               pkg: gcc-mingw-w64-i686,
               cc: i686-w64-mingw32-gcc,
             }
-    env:
-      TEST_BASEPORT: ${{ vars.TEST_BASEPORT }}
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
