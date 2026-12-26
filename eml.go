@@ -237,8 +237,7 @@ func parseEMLHeaders(mailHeader *netmail.Header, msg *Msg) error {
 	// Extract common headers
 	for _, header := range commonHeaders {
 		if value := mailHeader.Get(header.String()); value != "" {
-			if strings.EqualFold(header.String(), HeaderContentType.String()) &&
-				strings.HasPrefix(value, TypeMultipartMixed.String()) {
+			if header == HeaderContentType && emlContentTypeRegenerated(value) {
 				continue
 			}
 			msg.SetGenHeader(header, value)
@@ -473,6 +472,21 @@ ReadNextPart:
 	return nil
 }
 
+// emlContentTypeRegenerated reports whether the writer regenerates the
+// Content-Type header from the parsed parts. Preserving the original header
+// as a generic header for these types would emit it twice when the parsed
+// message is written again. Other multipart types (alternative, related,
+// signed, report, ...) keep the original header, boundary included.
+func emlContentTypeRegenerated(contentType string) bool {
+	mediaType, _, _ := strings.Cut(contentType, ";")
+	switch strings.ToLower(strings.TrimSpace(mediaType)) {
+	case TypeTextPlain.String(), TypeTextHTML.String(), TypeMultipartMixed.String():
+		return true
+	default:
+		return false
+	}
+}
+
 // parseEMLEncoding parses and determines the encoding of the message.
 //
 // This function extracts the content transfer encoding from the EML headers and sets the
@@ -511,7 +525,7 @@ func parseEMLContentTypeCharset(mailHeader *netmail.Header, msg *Msg) {
 			msg.SetCharset(Charset(charset))
 		}
 		msg.setEncoder()
-		if contentType != "" && !strings.EqualFold(contentType, TypeMultipartMixed.String()) {
+		if contentType != "" && !emlContentTypeRegenerated(contentType) {
 			msg.SetGenHeader(HeaderContentType, contentType)
 		}
 	}

@@ -1684,3 +1684,49 @@ func TestEMLToMsgMultipartRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+func TestEMLToMsgSingleContentTypeHeader(t *testing.T) {
+	tests := []struct {
+		name string
+		eml  string
+		want string
+	}{
+		{
+			"text/plain",
+			"From: <a@example.com>\r\nTo: <b@example.com>\r\nSubject: Plain\r\n" +
+				"Content-Type: text/plain; charset=utf-8\r\n\r\nbody\r\n",
+			"Content-Type: text/plain",
+		},
+		{
+			"text/html",
+			"From: <a@example.com>\r\nTo: <b@example.com>\r\nSubject: HTML\r\n" +
+				"Content-Type: text/html; charset=utf-8\r\n\r\n<p>body</p>\r\n",
+			"Content-Type: text/html",
+		},
+		{
+			"mixed-case media type",
+			"From: <a@example.com>\r\nTo: <b@example.com>\r\nSubject: Plain\r\n" +
+				"Content-Type: Text/Plain; charset=utf-8\r\n\r\nbody\r\n",
+			"Content-Type: text/plain",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			msg, err := EMLToMsgFromString(tt.eml)
+			if err != nil {
+				t.Fatalf("failed to parse EML: %s", err)
+			}
+			var buf bytes.Buffer
+			if _, err = msg.WriteTo(&buf); err != nil {
+				t.Fatalf("failed to write message: %s", err)
+			}
+			head, _, _ := strings.Cut(buf.String(), "\r\n\r\n")
+			if count := strings.Count(head, "Content-Type:"); count != 1 {
+				t.Errorf("want 1 Content-Type header, got %d:\n%s", count, head)
+			}
+			if !strings.Contains(head, tt.want) {
+				t.Errorf("want header %q, got:\n%s", tt.want, head)
+			}
+		})
+	}
+}
