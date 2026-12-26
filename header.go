@@ -239,3 +239,37 @@ func IsAddrHeader(header string) bool {
 	}
 	return false
 }
+
+// singleInstanceHeaders holds the lower-cased names of the header fields that must not occur more than
+// once in a message.
+//
+// References:
+//   - https://datatracker.ietf.org/doc/html/rfc5322#section-3.6
+//   - https://datatracker.ietf.org/doc/html/rfc2045#section-4
+var singleInstanceHeaders = map[string]struct{}{
+	"bcc":          {},
+	"cc":           {},
+	"date":         {},
+	"from":         {},
+	"in-reply-to":  {},
+	"message-id":   {},
+	"mime-version": {},
+	"references":   {},
+	"reply-to":     {},
+	"sender":       {},
+	"subject":      {},
+	"to":           {},
+}
+
+// isSingleInstanceHeader reports whether the given header field must not occur more
+// than once in a message.
+//
+// Parameters:
+//   - header: The header field to check.
+//
+// Returns:
+//   - true if the header field may occur at most once, false otherwise.
+func isSingleInstanceHeader(header string) bool {
+	_, ok := singleInstanceHeaders[strings.ToLower(header)]
+	return ok
+}

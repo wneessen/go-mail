@@ -400,6 +400,100 @@ func TestMsgWriter_writePreformattedGenHeader(t *testing.T) {
 			t.Errorf("expected additional preformatted header, got: %s", buffer.String())
 		}
 	})
+	t.Run("preformatted single-instance header takes precedence over other values", func(t *testing.T) {
+		tests := []struct {
+			name   string
+			header Header
+			value  string
+			setup  func(*testing.T, *Msg)
+		}{
+			{"Subject set via Subject", HeaderSubject, "Preformatted subject", nil},
+			{"lower-case subject", Header("subject"), "Preformatted subject", nil},
+			{"default Date", HeaderDate, "Mon, 01 Jan 2024 00:00:00 +0000", nil},
+			{"default Message-ID", HeaderMessageID, "<preformatted@example.com>", nil},
+			{"default MIME-Version", HeaderMIMEVersion, "1.0", nil},
+			{"From address header", Header(HeaderFrom), "<preformatted@example.com>", nil},
+			{"To address header", Header(HeaderTo), "<preformatted@example.com>", nil},
+			{
+				"Cc address header", Header(HeaderCc), "<preformatted@example.com>",
+				func(t *testing.T, message *Msg) {
+					if err := message.Cc(TestRcptValid); err != nil {
+						t.Fatalf("failed to set Cc address: %s", err)
+					}
+				},
+			},
+			{
+				"Reply-To address header", Header(HeaderReplyTo), "<preformatted@example.com>",
+				func(t *testing.T, message *Msg) {
+					if err := message.ReplyTo(TestRcptValid); err != nil {
+						t.Fatalf("failed to set Reply-To address: %s", err)
+					}
+				},
+			},
+			{
+				"In-Reply-To set via SetGenHeader", HeaderInReplyTo, "<preformatted@example.com>",
+				func(_ *testing.T, message *Msg) {
+					message.SetGenHeader(HeaderInReplyTo, "<generic@example.com>")
+				},
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				buffer := bytes.NewBuffer(nil)
+				msgwriter := &msgWriter{
+					writer:  buffer,
+					charset: CharsetUTF8,
+					encoder: getEncoder(EncodingQP),
+				}
+				message := testMessage(t)
+				if tt.setup != nil {
+					tt.setup(t, message)
+				}
+				message.SetGenHeaderPreformatted(tt.header, tt.value)
+				msgwriter.writeMsg(message)
+
+				lines := headerLines(buffer.String(), string(tt.header))
+				if len(lines) != 1 {
+					t.Fatalf("expected exactly one %s header, got %d: %v", tt.header, len(lines), lines)
+				}
+				want := fmt.Sprintf("%s: %s", tt.header, tt.value)
+				if lines[0] != want {
+					t.Errorf("expected preformatted header %q, got: %q", want, lines[0])
+				}
+			})
+		}
+	})
+	t.Run("repeatable header is written from both generic and preformatted values", func(t *testing.T) {
+		buffer := bytes.NewBuffer(nil)
+		msgwriter := &msgWriter{
+			writer:  buffer,
+			charset: CharsetUTF8,
+			encoder: getEncoder(EncodingQP),
+		}
+		message := testMessage(t)
+		message.SetGenHeader("Comments", "generic")
+		message.AddGenHeaderPreformatted("Comments", "preformatted")
+		msgwriter.writeMsg(message)
+
+		lines := headerLines(buffer.String(), "Comments")
+		if len(lines) != 2 {
+			t.Errorf("expected two Comments headers, got %d: %v", len(lines), lines)
+		}
+	})
+}
+
+// headerLines returns all lines of the message header section that belong to the given header field.
+// The header field name is compared case-insensitively.
+func headerLines(message, header string) []string {
+	section, _, _ := strings.Cut(message, DoubleNewLine)
+	prefix := strings.ToLower(header) + ":"
+	var lines []string
+	for line := range strings.SplitSeq(section, SingleNewLine) {
+		if strings.HasPrefix(strings.ToLower(line), prefix) {
+			lines = append(lines, line)
+		}
+	}
+	return lines
 }
 
 func TestMsgWriter_addFiles(t *testing.T) {

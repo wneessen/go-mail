@@ -118,12 +118,18 @@ func (mw *msgWriter) writeMsg(msg *Msg) {
 			hasFrom = false
 		}
 	}
+	if msg.hasPreformattedSingleHeader(string(HeaderFrom)) {
+		hasFrom = false
+	}
 	if hasFrom && (len(from) > 0 && from[0] != nil) {
 		msg.headerCount += mw.writeHeader(Header(HeaderFrom), from[0].String())
 	}
 
 	// Set the rest of the address headers
 	for _, to := range []AddrHeader{HeaderTo, HeaderCc, HeaderReplyTo} {
+		if msg.hasPreformattedSingleHeader(string(to)) {
+			continue
+		}
 		if addresses, ok := msg.addrHeader[to]; ok {
 			var val []string
 			for _, addr := range addresses {
@@ -217,7 +223,8 @@ func (mw *msgWriter) writeMsg(msg *Msg) {
 // writeGenHeader writes out all generic headers to the msgWriter.
 //
 // This function extracts all generic headers from the provided Msg object, sorts them, and writes them
-// to the msgWriter in alphabetical order.
+// to the msgWriter in alphabetical order. Header fields that must occur only once and that also have a
+// preformatted value are skipped, since the preformatted value takes precedence.
 //
 // Parameters:
 //   - msg: The Msg object containing the headers to be written.
@@ -229,6 +236,9 @@ func (mw *msgWriter) writeGenHeader(msg *Msg) {
 
 	sort.Strings(keys)
 	for _, key := range keys {
+		if msg.hasPreformattedSingleHeader(key) {
+			continue
+		}
 		msg.headerCount += mw.writeHeader(Header(key), msg.genHeader[Header(key)]...)
 	}
 }

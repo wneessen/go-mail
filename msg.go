@@ -605,6 +605,10 @@ func (m *Msg) SetGenHeaderPreformatted(header Header, value string) {
 
 // AddGenHeaderPreformatted adds a preformatted value to a generic header field of the Msg.
 //
+// Header fields that must not occur more than once in a message are not added a second time.
+// For these, the value replaces any previously set preformatted value, just
+// like SetGenHeaderPreformatted.
+//
 // Note: This method should be used only as a last resort and only if you know what you are doing.
 // Since the user is responsible for the formatting of the message header, we cannot guarantee any
 // compliance with RFC 2822.
@@ -615,12 +619,41 @@ func (m *Msg) SetGenHeaderPreformatted(header Header, value string) {
 //
 // References:
 //   - https://datatracker.ietf.org/doc/html/rfc2822
-//   - https://datatracker.ietf.org/doc/html/rfc2822#section-3.6
+//   - https://datatracker.ietf.org/doc/html/rfc5322#section-3.6
 func (m *Msg) AddGenHeaderPreformatted(header Header, value string) {
+	if isSingleInstanceHeader(string(header)) {
+		m.SetGenHeaderPreformatted(header, value)
+		return
+	}
 	if m.preformHeader == nil {
 		m.preformHeader = make(map[Header][]string)
 	}
 	m.preformHeader[header] = append(m.preformHeader[header], value)
+}
+
+// hasPreformattedSingleHeader reports whether a preformatted value is set for the given header field and
+// the header field must not occur more than once in a message. The header field name is compared
+// case-insensitively.
+//
+// It is used when writing the message, so that a preformatted value takes precedence over a value for the
+// same header field set via SetGenHeader, the address header methods or the default headers, instead of
+// the header field being written twice.
+//
+// Parameters:
+//   - header: The header field to check.
+//
+// Returns:
+//   - true if a preformatted value takes precedence for the header field, false otherwise.
+func (m *Msg) hasPreformattedSingleHeader(header string) bool {
+	if !isSingleInstanceHeader(header) {
+		return false
+	}
+	for key := range m.preformHeader {
+		if strings.EqualFold(string(key), header) {
+			return true
+		}
+	}
+	return false
 }
 
 // SetAddrHeader sets the specified AddrHeader for the Msg to the given values.
