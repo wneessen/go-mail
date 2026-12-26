@@ -567,6 +567,71 @@ func parseMultiPartHeader(multiPartHeader string) (header string, optional map[s
 	return header, optional
 }
 
+// defaultEMLAttachmentName is used for an attachment or embed whose Content-Disposition carries
+// no usable filename.
+const defaultEMLAttachmentName = "generic.attachment"
+
+// parseContentDisposition returns the disposition type and the filename of a Content-Disposition
+// header value.
+//
+// The header is parsed via mime.ParseMediaType first. If strict parsing fails, it falls back to
+// a more tolerant parseMultiPartHeader splitter so that malformed headers found in real-world mails
+// can still be read.
+//
+// Parameters:
+//   - value: The raw Content-Disposition header value.
+//
+// Returns:
+//   - The lowercased disposition type and a filename that is safe to use as a single path component.
+func parseContentDisposition(value string) (cdType, filename string) {
+	cdType, params, err := mime.ParseMediaType(value)
+	if err != nil {
+		return parseContentDispositionTolerant(value, cdType)
+	}
+	return cdType, emlAttachmentName(params, false)
+}
+
+// parseContentDispositionTolerant parses a malformed Content-Disposition header value.
+//
+// Parameters:
+//   - value: The raw Content-Disposition header value.
+//   - strictType: The disposition type returned by mime.ParseMediaType, may be empty.
+//
+// Returns:
+//   - The lowercased disposition type and a sanitized filename.
+func parseContentDispositionTolerant(value, strictType string) (cdType, filename string) {
+	fallbackType, params := parseMultiPartHeader(value)
+	filename = emlAttachmentName(params, true)
+	if strictType != "" {
+		return strictType, filename
+	}
+	return strings.ToLower(strings.TrimSpace(fallbackType)), filename
+}
+
+// emlAttachmentName extracts the filename parameter and makes it safe for callers.
+//
+// Parameters:
+//   - params: The parsed Content-Disposition parameters.
+//   - unquote: Whether to strip surrounding double quotes (needed for the tolerant parser).
+//
+// Returns:
+//   - The sanitized filename, or defaultEMLAttachmentName if no filename parameter is present.
+func emlAttachmentName(params map[string]string, unquote bool) string {
+	name, ok := params["filename"]
+	if !ok {
+		return defaultEMLAttachmentName
+	}
+	if unquote {
+		name = strings.Trim(name, `"`)
+	}
+
+	sanitized := sanitizeFilename(name)
+	if sanitized == "." || sanitized == ".." {
+		return defaultEMLAttachmentName
+	}
+	return sanitized
+}
+
 // parseEMLAttachmentEmbed parses a multipart that is an attachment or embed.
 //
 // This function handles the parsing of multipart sections that are marked as attachments or
@@ -582,11 +647,7 @@ func parseMultiPartHeader(multiPartHeader string) (header string, optional map[s
 //   - An error if any issues occur during the parsing of attachments or embeds; otherwise,
 //     returns nil.
 func parseEMLAttachmentEmbed(contentDisposition []string, multiPart *multipart.Part, msg *Msg) error {
-	cdType, optional := parseMultiPartHeader(contentDisposition[0])
-	filename := "generic.attachment"
-	if name, ok := optional["filename"]; ok {
-		filename = strings.Trim(name, `"`)
-	}
+	cdType, filename := parseContentDisposition(contentDisposition[0])
 
 	var dataReader io.Reader
 	dataReader = multiPart
