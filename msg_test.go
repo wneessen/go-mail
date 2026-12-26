@@ -717,6 +717,43 @@ func TestMsg_AddGenHeaderPreformatted(t *testing.T) {
 			})
 		}
 	})
+	t.Run("single-instance header is replaced regardless of case", func(t *testing.T) {
+		tests := []struct {
+			name string
+			set  func(*Msg, Header, string)
+		}{
+			{"SetGenHeaderPreformatted", (*Msg).SetGenHeaderPreformatted},
+			{"AddGenHeaderPreformatted", (*Msg).AddGenHeaderPreformatted},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				message := NewMsg()
+				if message == nil {
+					t.Fatal("message is nil")
+				}
+				tt.set(message, HeaderSubject, "first")
+				tt.set(message, Header("subject"), "second")
+				if len(message.preformHeader) != 1 {
+					t.Fatalf("expected exactly one preformatted header, got: %v", message.preformHeader)
+				}
+				values := message.preformHeader[Header("subject")]
+				if len(values) != 1 || values[0] != "second" {
+					t.Errorf("expected the last value to replace the earlier one, got: %v", message.preformHeader)
+				}
+			})
+		}
+	})
+	t.Run("repeatable header keeps case variants", func(t *testing.T) {
+		message := NewMsg()
+		if message == nil {
+			t.Fatal("message is nil")
+		}
+		message.AddGenHeaderPreformatted("Comments", "first")
+		message.AddGenHeaderPreformatted("comments", "second")
+		if len(message.preformHeader) != 2 {
+			t.Errorf("expected both case variants of a repeatable header, got: %v", message.preformHeader)
+		}
+	})
 }
 
 func TestMsg_SetAddrHeader(t *testing.T) {

@@ -480,6 +480,26 @@ func TestMsgWriter_writePreformattedGenHeader(t *testing.T) {
 			t.Errorf("expected two Comments headers, got %d: %v", len(lines), lines)
 		}
 	})
+	t.Run("preformatted Subject set with different case is written once", func(t *testing.T) {
+		buffer := bytes.NewBuffer(nil)
+		msgwriter := &msgWriter{
+			writer:  buffer,
+			charset: CharsetUTF8,
+			encoder: getEncoder(EncodingQP),
+		}
+		message := testMessage(t)
+		message.SetGenHeaderPreformatted(HeaderSubject, "first")
+		message.AddGenHeaderPreformatted("subject", "second")
+		msgwriter.writeMsg(message)
+
+		lines := headerLines(buffer.String(), string(HeaderSubject))
+		if len(lines) != 1 {
+			t.Fatalf("expected exactly one Subject header, got %d: %v", len(lines), lines)
+		}
+		if lines[0] != "subject: second" {
+			t.Errorf("expected the last preformatted Subject to be written, got: %q", lines[0])
+		}
+	})
 }
 
 // headerLines returns all lines of the message header section that belong to the given header field.

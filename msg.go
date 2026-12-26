@@ -594,13 +594,34 @@ func (m *Msg) SetHeaderPreformatted(header Header, value string) {
 //   - header: The header field to set in the Msg.
 //   - value: The preformatted string value to associate with the header field.
 //
+// For header fields that must not occur more than once in a message, the header field
+// name is compared as case-insensitive.
+//
 // References:
 //   - https://datatracker.ietf.org/doc/html/rfc2822
+//   - https://datatracker.ietf.org/doc/html/rfc5322#section-3.6
 func (m *Msg) SetGenHeaderPreformatted(header Header, value string) {
 	if m.preformHeader == nil {
 		m.preformHeader = make(map[Header][]string)
 	}
+	m.deletePreformattedSingleHeader(header)
 	m.preformHeader[header] = []string{value}
+}
+
+// deletePreformattedSingleHeader removes all preformatted values for the given header
+// field, if the header field must not occur more than once in a message.
+//
+// Parameters:
+//   - header: The header field preformatted values are removed.
+func (m *Msg) deletePreformattedSingleHeader(header Header) {
+	if !isSingleInstanceHeader(string(header)) {
+		return
+	}
+	for key := range m.preformHeader {
+		if strings.EqualFold(string(key), string(header)) {
+			delete(m.preformHeader, key)
+		}
+	}
 }
 
 // AddGenHeaderPreformatted adds a preformatted value to a generic header field of the Msg.
