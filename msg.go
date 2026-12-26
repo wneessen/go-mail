@@ -2370,8 +2370,10 @@ func (m *Msg) EmbedFromIOFS(name string, iofs fs.FS, opts ...FileOption) error {
 
 // Reset resets all headers, body parts, attachments, and embeds of the Msg.
 //
-// This method clears all address headers, attachments, embeds, generic headers, and body parts of the message.
-// However, it preserves the existing encoding, charset, boundary, and other message-level settings.
+// This method clears all address headers, attachments, embeds, generic headers, and body parts of the message,
+// as well as the delivery state (delivered flag, send error and server response) of a previous send, so a
+// reset Msg can be reused for a new message. However, it preserves the existing encoding, charset, boundary,
+// and other message-level settings.
 // Use this method to reset the message content while keeping certain configurations intact.
 //
 // References:
@@ -2383,6 +2385,9 @@ func (m *Msg) Reset() {
 	m.genHeader = make(map[Header][]string)
 	m.preformHeader = make(map[Header]string)
 	m.parts = nil
+	m.isDelivered = false
+	m.sendError = nil
+	m.serverResponse = ""
 }
 
 // ApplyMiddlewares applies the list of middlewares to a Msg.
