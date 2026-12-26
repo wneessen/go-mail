@@ -1226,6 +1226,91 @@ func TestScramAuth(t *testing.T) {
 			}
 		})
 	}
+
+	interceptors := []struct {
+		name    string
+		set     func(*testserver.Config)
+		wantErr error
+	}{
+		{
+			"server omits the server signature",
+			func(c *testserver.Config) { c.SCRAMOmitServerSignature = true },
+			ErrSCRAMServerNotVerified,
+		},
+		{
+			"server sends a forged signature early",
+			func(c *testserver.Config) { c.SCRAMEarlyServerSignature = true },
+			ErrUnexpectedServerResponse,
+		},
+		{
+			"server sends an invalid signature",
+			func(c *testserver.Config) { c.SCRAMInvalidServerSignature = true },
+			nil,
+		},
+	}
+	for _, tt := range tests {
+		for _, ic := range interceptors {
+			t.Run(tt.name+" fails if "+ic.name, func(t *testing.T) {
+				config := &testserver.Config{
+					TestSCRAM:   true,
+					HashFunc:    tt.hash,
+					FeatureSet:  testserver.CommonFeatures(testserver.FeatureAuth(tt.authString)),
+					SSLListener: tt.tls,
+					IsSCRAMPlus: tt.isPlus,
+				}
+				ic.set(config)
+				server := testserver.New(t, config)
+
+				client := dialSCRAMTestClient(t, server.Port(), tt.tls)
+				auth := newSCRAMTestAuth(t, client, tt.authString)
+				err := client.Auth(auth)
+				if err == nil {
+					t.Fatal("expected authentication to fail without a valid server signature")
+				}
+				if ic.wantErr != nil && !errors.Is(err, ic.wantErr) {
+					t.Errorf("expected error to be: %q, got: %q", ic.wantErr, err)
+				}
+			})
+		}
+	}
+	t.Run("ScramAuth_Next fails on success without server signature", func(t *testing.T) {
+		auth := ScramSHA256Auth("username", "password")
+		if _, err := auth.Next(nil, true); err != nil {
+			t.Fatalf("failed to create client-first message: %s", err)
+		}
+		_, err := auth.Next([]byte("2.7.0 Authentication successful"), false)
+		if !errors.Is(err, ErrSCRAMServerNotVerified) {
+			t.Errorf("expected error to be: %q, got: %v", ErrSCRAMServerNotVerified, err)
+		}
+	})
+	t.Run("ScramAuth_Next fails on success before any exchange", func(t *testing.T) {
+		auth := ScramSHA256Auth("username", "password")
+		_, err := auth.Next([]byte("2.7.0 Authentication successful"), false)
+		if !errors.Is(err, ErrSCRAMServerNotVerified) {
+			t.Errorf("expected error to be: %q, got: %v", ErrSCRAMServerNotVerified, err)
+		}
+	})
+	t.Run("ScramAuth_Next fails on server signature before server-first message", func(t *testing.T) {
+		auth := ScramSHA256Auth("username", "password")
+		if _, err := auth.Next(nil, true); err != nil {
+			t.Fatalf("failed to create client-first message: %s", err)
+		}
+		forged := auth.(*scramAuth).computeServerSignature()
+		_, err := auth.Next(append([]byte("v="), forged...), true)
+		if !errors.Is(err, ErrUnexpectedServerResponse) {
+			t.Errorf("expected error to be: %q, got: %v", ErrUnexpectedServerResponse, err)
+		}
+	})
+	t.Run("ScramAuth_Next with nonsense parameter", func(t *testing.T) {
+		auth := ScramSHA1Auth("username", "password")
+		_, err := auth.Next([]byte("x=nonsense"), true)
+		if err == nil {
+			t.Fatal("expected authentication to fail")
+		}
+		if !errors.Is(err, ErrUnexpectedServerResponse) {
+			t.Errorf("expected ErrUnexpectedServerResponse, got %s", err)
+		}
+	})
 }
 
 func TestScramAuth_normalizeString(t *testing.T) {
@@ -3585,6 +3670,54 @@ type failWriter struct{}
 
 func (w *failWriter) Write([]byte) (int, error) {
 	return 0, errors.New("broken writer")
+}
+
+// dialSCRAMTestClient connects a Client to the test server on the given port.
+func dialSCRAMTestClient(t *testing.T, port int, useTLS bool) *Client {
+	t.Helper()
+	conn, err := dialSCRAMTestConn(t, fmt.Sprintf("%s:%d", TestServerAddr, port), useTLS)
+	if err != nil {
+		t.Fatalf("failed to dial test server: %s", err)
+	}
+	client, err := NewClient(conn, TestServerAddr)
+	if err != nil {
+		t.Fatalf("failed to connect to test server: %s", err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	return client
+}
+
+// dialSCRAMTestConn dials addr, over implicit TLS if useTLS is set.
+func dialSCRAMTestConn(t *testing.T, addr string, useTLS bool) (net.Conn, error) {
+	t.Helper()
+	if useTLS {
+		return tls.Dial("tcp", addr, getTLSConfig(t))
+	}
+	return net.Dial("tcp", addr)
+}
+
+// newSCRAMTestAuth returns the SCRAM Auth for the given mechanism, with the credentials
+// the test server accepts.
+func newSCRAMTestAuth(t *testing.T, client *Client, mechanism string) Auth {
+	t.Helper()
+	switch mechanism {
+	case "SCRAM-SHA-1":
+		return ScramSHA1Auth("username", "password")
+	case "SCRAM-SHA-256":
+		return ScramSHA256Auth("username", "password")
+	}
+	tlsConnState, err := client.GetTLSConnectionState()
+	if err != nil {
+		t.Fatalf("failed to get TLS connection state: %s", err)
+	}
+	switch mechanism {
+	case "SCRAM-SHA-1-PLUS":
+		return ScramSHA1PlusAuth("username", "password", tlsConnState)
+	case "SCRAM-SHA-256-PLUS":
+		return ScramSHA256PlusAuth("username", "password", tlsConnState)
+	}
+	t.Fatalf("unexpected SCRAM mechanism: %s", mechanism)
+	return nil
 }
 
 func getTLSConfig(t *testing.T) *tls.Config {
