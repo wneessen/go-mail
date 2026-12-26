@@ -4300,6 +4300,52 @@ func TestMsg_SetListUnsubscribeOneClick(t *testing.T) {
 			t.Errorf("failed to set List-Unsubscribe. Expected: %s, got: %s", want, got)
 		}
 	})
+	// The additional URIs must go through the same validation as in
+	// SetListUnsubscribe, otherwise a CRLF in one of them injects arbitrary
+	// headers into the rendered message.
+	// https://github.com/wneessen/go-mail/security/advisories/GHSA-w8w6-94hg-2qpm
+	t.Run("SetListUnsubscribeOneClick drops invalid additional URIs", func(t *testing.T) {
+		tests := []struct {
+			name string
+			uri  string
+		}{
+			{"crlf injection", "mailto:unsub@example.com>\r\nBcc: victim@example.com"},
+			{"lf injection", "https://example.com/unsub\nBcc: victim@example.com"},
+			{"javascript scheme", "javascript:alert(1)"},
+			{"no scheme", "example.com/unsub"},
+			{"space in uri", "https://example.com/a b"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				message := NewMsg()
+				if message == nil {
+					t.Fatal("message is nil")
+				}
+				if err := message.SetListUnsubscribeOneClick("https://example.com/unsub", tt.uri); err != nil {
+					t.Fatalf("failed to set one-click unsubscribe: %s", err)
+				}
+				want := "<https://example.com/unsub>"
+				if got := message.preformHeader[HeaderListUnsubscribe]; got != want {
+					t.Errorf("invalid additional URI %q must be dropped. Expected: %s, got: %s", tt.uri, want, got)
+				}
+			})
+		}
+	})
+	t.Run("SetListUnsubscribeOneClick keeps valid additional URIs", func(t *testing.T) {
+		message := NewMsg()
+		if message == nil {
+			t.Fatal("message is nil")
+		}
+		if err := message.SetListUnsubscribeOneClick("https://example.com/unsub",
+			"mailto:unsub@example.com>\r\nBcc: victim@example.com",
+			"<mailto:unsub@example.com?subject=unsubscribe>"); err != nil {
+			t.Fatalf("failed to set one-click unsubscribe: %s", err)
+		}
+		want := "<https://example.com/unsub>, <mailto:unsub@example.com?subject=unsubscribe>"
+		if got := message.preformHeader[HeaderListUnsubscribe]; got != want {
+			t.Errorf("failed to set List-Unsubscribe. Expected: %s, got: %s", want, got)
+		}
+	})
 	t.Run("SetListUnsubscribeOneClick fails on non-https URL", func(t *testing.T) {
 		failTests := []struct {
 			name  string

@@ -1512,7 +1512,20 @@ func (m *Msg) SetListUnsubscribeOneClick(httpsURL string, additionalURIs ...stri
 		return fmt.Errorf("failed to parse HTTPS URI %q: %w", httpsURL, ErrNoHTTPSUnsubURL)
 	}
 
-	uris := append([]string{parsed.String()}, additionalURIs...)
+	// The additional URIs are written into the header verbatim, so they need the same
+	// validation SetListUnsubscribe applies. Invalid ones are dropped, which in
+	// particular keeps a CRLF in an additional URI from injecting extra headers.
+	valid := make([]string, 0, len(additionalURIs))
+	for _, uri := range additionalURIs {
+		uri = strings.TrimSpace(uri)
+		uri = strings.TrimPrefix(strings.TrimSuffix(uri, ">"), "<")
+		if !isValidListUnsubscribeURI(uri) {
+			continue
+		}
+		valid = append(valid, uri)
+	}
+
+	uris := append([]string{parsed.String()}, valid...)
 	m.SetGenHeaderPreformatted(HeaderListUnsubscribe, formatUnsubURIs(uris))
 	m.SetGenHeaderPreformatted(HeaderListUnsubscribePost, oneClickPostValue)
 	return nil
