@@ -2577,8 +2577,9 @@ func TestClient_auth(t *testing.T) {
 			t.Cleanup(cancelDial)
 
 			client, err := NewClient(DefaultHost, WithPort(serverPort),
-				WithTLSPolicy(TLSMandatory), WithSMTPAuth(tt.authType), WithTLSConfig(&tlsConfig),
-				WithUsername("test"), WithPassword("password"))
+				WithTLSPolicy(TLSMandatory), WithSMTPAuth(tt.authType),
+				WithTLSConfig(&tlsConfig),
+				WithUsername("username"), WithPassword("password"))
 			if err != nil {
 				t.Fatalf("failed to create new client: %s", err)
 			}
@@ -2945,6 +2946,55 @@ func TestClient_auth(t *testing.T) {
 			t.Errorf("failed to send message: %s", err)
 		}
 	})
+}
+
+func TestClient_DialAndSend_SCRAMServerNotVerified(t *testing.T) {
+	interceptors := []struct {
+		name string
+		set  func(*testserver.Config)
+	}{
+		{"server omits the server signature", func(c *testserver.Config) { c.SCRAMOmitServerSignature = true }},
+		{"server sends a forged signature early", func(c *testserver.Config) { c.SCRAMEarlyServerSignature = true }},
+	}
+	tlsConfig := tls.Config{InsecureSkipVerify: true}
+	for _, authType := range []SMTPAuthType{SMTPAuthSCRAMSHA256, SMTPAuthSCRAMSHA256PLUS} {
+		for _, ic := range interceptors {
+			t.Run(string(authType)+" fails if "+ic.name, func(t *testing.T) {
+				echoBuffer := bytes.NewBuffer(nil)
+				config := &testserver.Config{
+					EchoBuffer: echoBuffer,
+					FeatureSet: testserver.CommonFeatures(testserver.FeatureAuth(string(authType)),
+						testserver.FeatureSTARTTLS),
+				}
+				ic.set(config)
+				server := testserver.New(t, config)
+
+				client, err := NewClient(DefaultHost, WithPort(server.Port()),
+					WithTLSPolicy(TLSMandatory), WithSMTPAuth(authType), WithTLSConfig(&tlsConfig),
+					WithUsername("username"), WithPassword("password"))
+				if err != nil {
+					t.Fatalf("failed to create new client: %s", err)
+				}
+				err = client.DialAndSend(testMessage(t))
+				if err == nil {
+					t.Fatal("expected DialAndSend to fail without a verified server signature")
+				}
+				if !errors.Is(err, smtp.ErrSCRAMServerNotVerified) &&
+					!errors.Is(err, smtp.ErrUnexpectedServerResponse) {
+					t.Errorf("expected a SCRAM server verification error, got: %s", err)
+				}
+
+				config.BufferMutex.RLock()
+				echo := echoBuffer.String()
+				config.BufferMutex.RUnlock()
+				for _, cmd := range []string{"MAIL FROM:", "RCPT TO:", "DATA"} {
+					if strings.Contains(echo, cmd) {
+						t.Errorf("expected no %q to be sent to the server, got: %q", cmd, echo)
+					}
+				}
+			})
+		}
+	}
 }
 
 func TestClient_authTypeAutoDiscover(t *testing.T) {
