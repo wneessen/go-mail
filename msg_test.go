@@ -7545,6 +7545,9 @@ func TestMsg_Reset(t *testing.T) {
 	_ = message.SetListUnsubscribeOneClick("https://example.com/unsub?id=123")
 	message.EmbedFile("testdata/embed.txt")
 	message.AttachFile("testdata/attach.txt")
+	message.isDelivered = true
+	message.sendError = errors.New("previous send failed")
+	message.serverResponse = "250 queued as 12345"
 
 	message.Reset()
 	if len(message.GetFromString()) != 0 {
@@ -7572,6 +7575,15 @@ func TestMsg_Reset(t *testing.T) {
 	}
 	if len(message.GetParts()) != 0 {
 		t.Errorf("expected message Parts to be empty, got: %d", len(message.GetParts()))
+	}
+	if message.IsDelivered() {
+		t.Error("expected message to not be marked as delivered after Reset")
+	}
+	if message.HasSendError() || message.SendError() != nil {
+		t.Errorf("expected message SendError to be cleared after Reset, got: %v", message.SendError())
+	}
+	if message.ServerResponse() != "" {
+		t.Errorf("expected message ServerResponse to be empty after Reset, got: %q", message.ServerResponse())
 	}
 }
 
