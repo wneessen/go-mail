@@ -4200,6 +4200,12 @@ func TestMsg_SetListUnsubscribe(t *testing.T) {
 				}
 				message.SetListUnsubscribe(tt.uris...)
 				got := message.preformHeader[HeaderListUnsubscribe]
+				if tt.want == "" {
+					if len(got) != 0 {
+						t.Errorf("List-Unsubscribe should not be set. Got: %v", got)
+					}
+					return
+				}
 				if len(got) != 1 || got[0] != tt.want {
 					t.Errorf("failed to set List-Unsubscribe. Expected: %s, got: %v", tt.want, got)
 				}
@@ -4238,7 +4244,7 @@ func TestMsg_SetListUnsubscribe(t *testing.T) {
 			`mailto:toni.tester@example.com`, `https://example.com/unsub?uid=543`)
 		want := `<mailto:toni.tester@example.com>, <https://example.com/unsub?uid=543>`
 		got := message.preformHeader[HeaderListUnsubscribe]
-		if got != want {
+		if len(got) != 1 || got[0] != want {
 			t.Errorf("failed to set List-Unsubscribe. Expected: %s, got: %s", want, got)
 		}
 	})
@@ -4269,7 +4275,7 @@ func TestMsg_SetListUnsubscribe(t *testing.T) {
 				}
 				message.SetListUnsubscribe(tt.uri)
 				got := message.preformHeader[HeaderListUnsubscribe]
-				if got != "" {
+				if len(got) != 0 {
 					t.Errorf("forbidden URI type %q should not be accepted by SetListUnsubscribe", tt.uri)
 				}
 			})

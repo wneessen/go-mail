@@ -603,7 +603,19 @@ func (m *Msg) SetGenHeaderPreformatted(header Header, value string) {
 	m.preformHeader[header] = []string{value}
 }
 
-// AddGenHeaderPreformatted appends a preformatted value to a generic header field of the Msg.
+// AddGenHeaderPreformatted adds a preformatted value to a generic header field of the Msg.
+//
+// Note: This method should be used only as a last resort and only if you know what you are doing.
+// Since the user is responsible for the formatting of the message header, we cannot guarantee any
+// compliance with RFC 2822.
+//
+// Parameters:
+//   - header: The header field to add to the Msg.
+//   - value: The preformatted string value to add to the header field.
+//
+// References:
+//   - https://datatracker.ietf.org/doc/html/rfc2822
+//   - https://datatracker.ietf.org/doc/html/rfc2822#section-3.6
 func (m *Msg) AddGenHeaderPreformatted(header Header, value string) {
 	if m.preformHeader == nil {
 		m.preformHeader = make(map[Header][]string)
@@ -2391,7 +2403,7 @@ func (m *Msg) Reset() {
 	m.attachments = nil
 	m.embeds = nil
 	m.genHeader = make(map[Header][]string)
-	m.preformHeader = make(map[Header]string)
+	m.preformHeader = make(map[Header][]string)
 	m.parts = nil
 	m.isDelivered = false
 	m.sendError = nil
