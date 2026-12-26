@@ -672,27 +672,88 @@ func TestMsg_SetGenHeaderPreformatted(t *testing.T) {
 }
 
 func TestMsg_AddGenHeaderPreformatted(t *testing.T) {
-	message := NewMsg()
-	if message == nil {
-		t.Fatal("message is nil")
-	}
-	message.preformHeader = nil
-	message.AddGenHeaderPreformatted(HeaderSubject, "first")
-	message.AddGenHeaderPreformatted(HeaderSubject, "second")
+	t.Run("AddGenHeaderPreformatted appends values to a repeatable header", func(t *testing.T) {
+		header := Header("Comments")
+		message := NewMsg()
+		if message == nil {
+			t.Fatal("message is nil")
+		}
+		message.preformHeader = nil
+		message.AddGenHeaderPreformatted(header, "first")
+		message.AddGenHeaderPreformatted(header, "second")
 
-	values := message.preformHeader[HeaderSubject]
-	if len(values) != 2 {
-		t.Fatalf("failed to add header values, got: %d, want: 2", len(values))
-	}
-	if values[0] != "first" || values[1] != "second" {
-		t.Errorf("failed to preserve header values, got: %v", values)
-	}
+		values := message.preformHeader[header]
+		if len(values) != 2 {
+			t.Fatalf("failed to add header values, got: %d, want: 2", len(values))
+		}
+		if values[0] != "first" || values[1] != "second" {
+			t.Errorf("failed to preserve header values, got: %v", values)
+		}
 
-	message.SetGenHeaderPreformatted(HeaderSubject, "replacement")
-	values = message.preformHeader[HeaderSubject]
-	if len(values) != 1 || values[0] != "replacement" {
-		t.Errorf("failed to replace header values, got: %v", values)
-	}
+		message.SetGenHeaderPreformatted(header, "replacement")
+		values = message.preformHeader[header]
+		if len(values) != 1 || values[0] != "replacement" {
+			t.Errorf("failed to replace header values, got: %v", values)
+		}
+	})
+	t.Run("AddGenHeaderPreformatted replaces the value of a single-instance header", func(t *testing.T) {
+		tests := []Header{
+			HeaderSubject, HeaderDate, HeaderMessageID, HeaderInReplyTo, HeaderReferences,
+			HeaderMIMEVersion, Header(HeaderFrom), Header(HeaderTo), Header(HeaderCc), Header(HeaderReplyTo),
+			Header("Sender"), Header("subject"),
+		}
+		for _, header := range tests {
+			t.Run(string(header), func(t *testing.T) {
+				message := NewMsg()
+				if message == nil {
+					t.Fatal("message is nil")
+				}
+				message.AddGenHeaderPreformatted(header, "first")
+				message.AddGenHeaderPreformatted(header, "second")
+				values := message.preformHeader[header]
+				if len(values) != 1 || values[0] != "second" {
+					t.Errorf("single-instance header %q must hold exactly one value, got: %v", header, values)
+				}
+			})
+		}
+	})
+	t.Run("single-instance header is replaced regardless of case", func(t *testing.T) {
+		tests := []struct {
+			name string
+			set  func(*Msg, Header, string)
+		}{
+			{"SetGenHeaderPreformatted", (*Msg).SetGenHeaderPreformatted},
+			{"AddGenHeaderPreformatted", (*Msg).AddGenHeaderPreformatted},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				message := NewMsg()
+				if message == nil {
+					t.Fatal("message is nil")
+				}
+				tt.set(message, HeaderSubject, "first")
+				tt.set(message, Header("subject"), "second")
+				if len(message.preformHeader) != 1 {
+					t.Fatalf("expected exactly one preformatted header, got: %v", message.preformHeader)
+				}
+				values := message.preformHeader[Header("subject")]
+				if len(values) != 1 || values[0] != "second" {
+					t.Errorf("expected the last value to replace the earlier one, got: %v", message.preformHeader)
+				}
+			})
+		}
+	})
+	t.Run("repeatable header keeps case variants", func(t *testing.T) {
+		message := NewMsg()
+		if message == nil {
+			t.Fatal("message is nil")
+		}
+		message.AddGenHeaderPreformatted("Comments", "first")
+		message.AddGenHeaderPreformatted("comments", "second")
+		if len(message.preformHeader) != 2 {
+			t.Errorf("expected both case variants of a repeatable header, got: %v", message.preformHeader)
+		}
+	})
 }
 
 func TestMsg_SetAddrHeader(t *testing.T) {
