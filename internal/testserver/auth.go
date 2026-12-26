@@ -10,6 +10,8 @@ import (
 	"crypto/hmac"
 	"crypto/md5"
 	"crypto/pbkdf2"
+	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -24,15 +26,26 @@ import (
 	"github.com/wneessen/go-mail/internal/ntlm"
 )
 
+// scramHashFuncs maps the SCRAM mechanisms the test server supports to their hash functions.
+var scramHashFuncs = map[string]func() hash.Hash{
+	"SCRAM-SHA-1":        sha1.New,
+	"SCRAM-SHA-1-PLUS":   sha1.New,
+	"SCRAM-SHA-256":      sha256.New,
+	"SCRAM-SHA-256-PLUS": sha256.New,
+}
+
 // testSCRAMSMTP represents a part of the test server for SCRAM-based SMTP authentication.
 // It does not do any actual verification of the client proof but verifies that the expected
 // fields are present. We have actual real authentication tests for all SCRAM modes in the
 // go-mail client_test.go
 type testSCRAMSMTP struct {
-	nonce      string
-	h          func() hash.Hash
-	tlsServer  bool
-	iterations int
+	nonce            string
+	h                func() hash.Hash
+	tlsServer        bool
+	omitSignature    bool
+	earlySignature   bool
+	invalidSignature bool
+	iterations       int
 }
 
 // handleSCRAMAuth performs the SCRAM exchange on the session's buffered reader and writer. The
@@ -87,10 +100,16 @@ func (s *testSCRAMSMTP) handleSCRAMAuth(reader *bufio.Reader, writer *bufio.Writ
 		return
 	}
 
+	if s.earlySignature {
+		s.sendServerSignature(reader, writeLinef, s.serverSignature(nil, ""))
+		return
+	}
+
 	iters := 4096 // Default iterations count
 	if s.iterations > 0 {
 		iters = s.iterations
 	}
+
 	s.nonce = clientNonce + "server_nonce"
 	serverFirstMessage := fmt.Sprintf("r=%s,s=%s,i=%d", s.nonce,
 		base64.StdEncoding.EncodeToString([]byte("salt")), iters)
@@ -151,27 +170,45 @@ func (s *testSCRAMSMTP) handleSCRAMAuth(reader *bufio.Reader, writer *bufio.Writ
 		return
 	}
 
+	if s.omitSignature {
+		_ = writeLinef("%d Authentication successful", smtpCodeAuthSuccess)
+		return
+	}
+
 	authMsg = authMsg + "," + splits[0] + "," + splits[1]
 	saltedPwd, err := pbkdf2.Key(s.h, "password", []byte("salt"), 4096, s.h().Size())
 	if err != nil {
 		_ = writeLinef("%d Authentication failed", smtpCodeAuthFailed)
 		return
 	}
+	ssig := s.serverSignature(saltedPwd, authMsg)
+	if s.invalidSignature {
+		ssig[0] ^= 0xff
+	}
+	s.sendServerSignature(reader, writeLinef, ssig)
+}
+
+// serverSignature computes the SCRAM ServerSignature for the given salted password and
+// AuthMessage.
+func (s *testSCRAMSMTP) serverSignature(saltedPwd []byte, authMsg string) []byte {
 	mac := hmac.New(s.h, saltedPwd)
 	mac.Write([]byte("Server Key"))
 	skey := mac.Sum(nil)
-	mac.Reset()
 
 	mac = hmac.New(s.h, skey)
 	mac.Write([]byte(authMsg))
-	ssig := mac.Sum(nil)
-	mac.Reset()
+	return mac.Sum(nil)
+}
 
+// sendServerSignature sends the server-final message with the given signature, waits for the
+// client's response and then reports a successful authentication.
+func (s *testSCRAMSMTP) sendServerSignature(reader *bufio.Reader, writeLinef func(string, ...any) error,
+	ssig []byte,
+) {
 	serverFinalMessage := fmt.Sprintf("v=%s", base64.StdEncoding.EncodeToString(ssig))
 	_ = writeLinef("%d %s", smtpCodeServerChallenge, base64.StdEncoding.EncodeToString([]byte(serverFinalMessage)))
 
-	_, err = reader.ReadString('\n')
-	if err != nil {
+	if _, err := reader.ReadString('\n'); err != nil {
 		_ = writeLinef("%d Authentication failed", smtpCodeAuthFailed)
 		return
 	}
