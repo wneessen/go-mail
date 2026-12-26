@@ -6,6 +6,7 @@ package mail
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -1402,6 +1403,55 @@ func TestEMLMalformedDispositionFallbackWhitespace(t *testing.T) {
 			}
 		})
 	}
+}
+
+// nestedMultipartEML returns an EML with nesting levels of multipart/alternative parts.
+func nestedMultipartEML(nesting int) string {
+	var sb strings.Builder
+	sb.WriteString("Date: Wed, 01 Nov 2023 00:00:00 +0000\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Subject: Nested multipart\r\n" +
+		"From: \"Toni Tester\" <go-mail@go-mail.dev>\r\n" +
+		"To: <go-mail+test@go-mail.dev>\r\n" +
+		"Content-Type: multipart/alternative; boundary=\"b0\"\r\n\r\n")
+	for i := range nesting {
+		fmt.Fprintf(&sb, "--b%d\r\nContent-Type: multipart/alternative; boundary=\"b%d\"\r\n\r\n", i, i+1)
+	}
+	fmt.Fprintf(&sb, "--b%d\r\nContent-Type: text/plain; charset=UTF-8\r\n"+
+		"Content-Transfer-Encoding: 7bit\r\n\r\nDeeply nested body\r\n", nesting)
+	for i := nesting; i >= 0; i-- {
+		fmt.Fprintf(&sb, "--b%d--\r\n", i)
+	}
+	return sb.String()
+}
+
+func TestEMLToMsgMultipartNestingDepth(t *testing.T) {
+	t.Run("nesting just below the depth limit succeeds", func(t *testing.T) {
+		msg, err := EMLToMsgFromString(nestedMultipartEML(maxEMLMultipartDepth - 1))
+		if err != nil {
+			t.Fatalf("failed to parse EML nested %d levels deep: %s", maxEMLMultipartDepth-1, err)
+		}
+		parts := msg.GetParts()
+		if len(parts) != 1 {
+			t.Fatalf("expected 1 part, got: %d", len(parts))
+		}
+		content, err := parts[0].GetContent()
+		if err != nil {
+			t.Fatalf("failed to get part content: %s", err)
+		}
+		if !strings.Contains(string(content), "Deeply nested body") {
+			t.Errorf("unexpected part content: %q", content)
+		}
+	})
+	t.Run("nesting at the depth limit fails", func(t *testing.T) {
+		_, err := EMLToMsgFromString(nestedMultipartEML(maxEMLMultipartDepth))
+		if err == nil {
+			t.Fatalf("expected EML nested %d levels deep to fail", maxEMLMultipartDepth)
+		}
+		if !strings.Contains(err.Error(), "multipart nesting too deep") {
+			t.Errorf("expected nesting depth error, got: %s", err)
+		}
+	})
 }
 
 func TestEMLDispositionFilenameSanitized(t *testing.T) {
