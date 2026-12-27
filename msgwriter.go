@@ -17,6 +17,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/wneessen/go-mail/internal/crlf"
 )
 
 const (
@@ -607,9 +609,13 @@ func (mw *msgWriter) writeBody(writeFunc func(io.Writer) (int64, error), encodin
 	case EncodingB64:
 		encodedWriter = base64.NewEncoder(base64.StdEncoding, &lineBreaker)
 	case NoEncoding, EncodingUSASCII:
-		_, err = writeFunc(writeBuffer)
+		normalizer := crlf.NewWriter(writeBuffer)
+		_, err = writeFunc(normalizer)
 		if err != nil && counter.err == nil {
 			mw.err = fmt.Errorf("bodyWriter function: %w", err)
+		}
+		if err = normalizer.Flush(); err != nil && mw.err == nil && counter.err == nil {
+			mw.err = fmt.Errorf("bodyWriter normalizer flush: %w", err)
 		}
 		mw.finishBody(writeBuffer, &counter)
 		return

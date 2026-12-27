@@ -33,6 +33,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wneessen/go-mail/internal/crlf"
 	"github.com/wneessen/go-mail/log"
 )
 
@@ -497,7 +498,7 @@ func (c *Client) Data() (io.WriteCloser, error) {
 
 	c.mutex.Lock()
 	datacloser.c = c
-	datacloser.WriteCloser = c.Text.DotWriter()
+	datacloser.WriteCloser = crlf.NewWriteCloser(c.Text.DotWriter())
 	c.mutex.Unlock()
 
 	return datacloser, nil
