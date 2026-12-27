@@ -1574,7 +1574,8 @@ func (m *Msg) SetListUnsubscribePost() {
 //
 // httpsURL is the endpoint that will receive the one-click HTTP POST and must
 // use the "https" scheme. Any additionalURIs (e.g. a "mailto:" fallback) are
-// appended to the List-Unsubscribe header.
+// appended to the List-Unsubscribe header. Invalid additional URLs are
+// silently discarded.
 //
 // An error is returned if the required httpsURL is not a valid https URL.
 //
@@ -1586,7 +1587,14 @@ func (m *Msg) SetListUnsubscribeOneClick(httpsURL string, additionalURIs ...stri
 		return fmt.Errorf("failed to parse HTTPS URI %q: %w", httpsURL, ErrNoHTTPSUnsubURL)
 	}
 
-	uris := append([]string{parsed.String()}, additionalURIs...)
+	uris := []string{parsed.String()}
+	for _, uri := range additionalURIs {
+		uri = strings.TrimSpace(uri)
+		uri = strings.TrimPrefix(strings.TrimSuffix(uri, ">"), "<")
+		if isValidListUnsubscribeURI(uri) {
+			uris = append(uris, uri)
+		}
+	}
 	m.SetGenHeaderPreformatted(HeaderListUnsubscribe, formatUnsubURIs(uris))
 	m.SetGenHeaderPreformatted(HeaderListUnsubscribePost, oneClickPostValue)
 	return nil
