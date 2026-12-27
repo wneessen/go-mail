@@ -202,6 +202,7 @@ func (s *session) handleSCRAM(data string) {
 		omitSignature:    s.config.SCRAMOmitServerSignature,
 		earlySignature:   s.config.SCRAMEarlyServerSignature,
 		invalidSignature: s.config.SCRAMInvalidServerSignature,
+		iterations:       s.config.SCRAMIterations,
 	}
 	s.writeLinef("%d ", smtpCodeServerChallenge)
 	scram.handleSCRAMAuth(s.reader, s.writer)
