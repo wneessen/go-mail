@@ -732,7 +732,7 @@ func TestMsgWriter_addFiles(t *testing.T) {
 	t.Run("message with pre-set Content-Transfer-Encoding file header", func(t *testing.T) {
 		for _, headerVal := range []string{"8bit", " 8BIT "} {
 			t.Run(headerVal, func(t *testing.T) {
-				const content = "Raw unencoded attachment content\n"
+				const content = "Raw unencoded attachment content\r\n"
 				message := testMessage(t)
 				if err := message.AttachReader("attachment.txt", strings.NewReader(content)); err != nil {
 					t.Fatalf("failed to attach reader: %s", err)
@@ -771,8 +771,8 @@ func TestMsgWriter_addFiles(t *testing.T) {
 		}
 	})
 	t.Run("S/MIME signed message preserves custom file transfer-encoding", func(t *testing.T) {
-		const attachContent = "This is a signed 8bit attachment\n"
-		const embedContent = "This is a signed 8bit embed\n"
+		const attachContent = "This is a signed 8bit attachment\r\n"
+		const embedContent = "This is a signed 8bit embed\r\n"
 		keypair, err := getDummyKeyPairTLS()
 		if err != nil {
 			t.Fatalf("failed to load dummy key material: %s", err)
