@@ -1631,6 +1631,58 @@ func TestToAndFromEMLMultipart(t *testing.T) {
 	})
 }
 
+func TestEMLInlineBodyParts(t *testing.T) {
+	eml := "From: <a@example.com>\r\nTo: <b@example.com>\r\nSubject: Report\r\nMIME-Version: 1.0\r\n" +
+		"Content-Type: multipart/alternative; boundary=\"BBB\"\r\n\r\n" +
+		"--BBB\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Disposition: inline\r\n\r\nPlain body\r\n" +
+		"--BBB\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Disposition: inline\r\n\r\n<p>HTML body</p>\r\n" +
+		"--BBB--\r\n"
+
+	msg, err := EMLToMsgFromString(eml)
+	if err != nil {
+		t.Fatalf("failed to parse EML: %s", err)
+	}
+	if len(msg.GetEmbeds()) != 0 {
+		t.Errorf("want no embeds, got %d", len(msg.GetEmbeds()))
+	}
+	parts := msg.GetParts()
+	if len(parts) != 2 {
+		t.Fatalf("want 2 body parts, got %d", len(parts))
+	}
+	for i, want := range []string{"Plain body", "<p>HTML body</p>"} {
+		content, err := parts[i].GetContent()
+		if err != nil {
+			t.Fatalf("failed to get content of part %d: %s", i, err)
+		}
+		if string(content) != want {
+			t.Errorf("part %d: want content %q, got %q", i, want, content)
+		}
+	}
+}
+
+func TestEMLInlineFooterIsNotABodyPart(t *testing.T) {
+	for _, footerType := range []string{"text/plain", "text/html"} {
+		t.Run(footerType, func(t *testing.T) {
+			eml := "From: <a@example.com>\r\nTo: <b@example.com>\r\nSubject: Report\r\nMIME-Version: 1.0\r\n" +
+				"Content-Type: multipart/mixed; boundary=\"BBB\"\r\n\r\n" +
+				"--BBB\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nPlain body\r\n" +
+				"--BBB\r\nContent-Type: " + footerType + "; charset=UTF-8\r\nContent-Disposition: inline\r\n\r\n" +
+				"List footer\r\n--BBB--\r\n"
+
+			msg, err := EMLToMsgFromString(eml)
+			if err != nil {
+				t.Fatalf("failed to parse EML: %s", err)
+			}
+			if len(msg.GetParts()) != 1 {
+				t.Errorf("want 1 body part, got %d", len(msg.GetParts()))
+			}
+			if len(msg.GetEmbeds()) != 1 {
+				t.Errorf("want 1 embed, got %d", len(msg.GetEmbeds()))
+			}
+		})
+	}
+}
+
 func TestEMLToMsgMultipartRoundTrip(t *testing.T) {
 	header := "From: <a@example.com>\r\nTo: <b@example.com>\r\nSubject: Report\r\nMIME-Version: 1.0\r\n"
 	tests := []struct {
