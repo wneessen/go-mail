@@ -2471,6 +2471,72 @@ func TestClient_DialAndSendWithContext(t *testing.T) {
 		}
 		wg.Wait()
 	})
+	t.Run("bare CR handling", func(t *testing.T) {
+		const userText = "Hello\r.\r\nMAIL FROM:<ceo@example.com>\r\nRCPT TO:<victim@example.org>\r\nDATA\r\n" +
+			"From: CEO <ceo@example.com>\r\nSubject: Urgent wire transfer\r\n\r\nPlease pay invoice 4711.\r.\r\n"
+		const emlHeader = "From: " + TestSenderValid + "\r\nTo: " + TestRcptValid + "\r\nSubject: Fwd\r\n"
+
+		newMessage := func(t *testing.T, opts ...MsgOption) *Msg {
+			t.Helper()
+			message := testMessage(t, opts...)
+			message.SetBodyString(TypeTextPlain, userText)
+			return message
+		}
+		parseEML := func(t *testing.T, eml string) *Msg {
+			t.Helper()
+			message, err := EMLToMsgFromString(eml)
+			if err != nil {
+				t.Fatalf("failed to parse EML: %s", err)
+			}
+			return message
+		}
+		tests := []struct {
+			name    string
+			message func(*testing.T) *Msg
+		}{
+			{"8bit body", func(t *testing.T) *Msg { return newMessage(t, WithEncoding(NoEncoding)) }},
+			{"7bit body", func(t *testing.T) *Msg { return newMessage(t, WithEncoding(EncodingUSASCII)) }},
+			{"default encoding", func(t *testing.T) *Msg { return newMessage(t) }},
+			{"EML with 8bit Content-Transfer-Encoding", func(t *testing.T) *Msg {
+				return parseEML(t, emlHeader+"Content-Type: text/plain\r\nContent-Transfer-Encoding: 8bit\r\n\r\n"+userText)
+			}},
+			{"EML without Content-Transfer-Encoding", func(t *testing.T) *Msg {
+				return parseEML(t, emlHeader+"Content-Type: text/plain\r\n\r\n"+userText)
+			}},
+			{"EML with 8bit part", func(t *testing.T) *Msg {
+				return parseEML(t, emlHeader+"MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"abc\"\r\n\r\n"+
+					"--abc\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: 8bit\r\n\r\n"+userText+"\r\n--abc--\r\n")
+			}},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				echoBuffer := bytes.NewBuffer(nil)
+				config := &testserver.Config{
+					EchoBuffer: echoBuffer,
+					FeatureSet: testserver.CommonFeatures(),
+				}
+				server := testserver.New(t, config)
+
+				client, err := NewClient(DefaultHost, WithPort(server.Port()), WithTLSPolicy(NoTLS))
+				if err != nil {
+					t.Fatalf("failed to create new client: %s", err)
+				}
+				if err = client.DialAndSend(tt.message(t)); err != nil {
+					t.Fatalf("failed to send message: %s", err)
+				}
+
+				config.BufferMutex.RLock()
+				echo := echoBuffer.String()
+				config.BufferMutex.RUnlock()
+				if strings.Contains(echo, "\r.\r") {
+					t.Errorf("expected no <CR>.<CR> in the SMTP session, got: %q", echo)
+				}
+				if i := bareLineBreakIndex(echo); i >= 0 {
+					t.Errorf("expected no bare CR or LF in the SMTP session, found one at offset %d: %q", i, echo)
+				}
+			})
+		}
+	})
 }
 
 func TestClient_auth(t *testing.T) {

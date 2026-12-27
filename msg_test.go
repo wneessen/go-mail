@@ -8337,6 +8337,54 @@ func TestMsg_WriteTo(t *testing.T) {
 			t.Error("expected DKIM signing to fail but didn't")
 		}
 	})
+	t.Run("WriteTo with bare CR", func(t *testing.T) {
+		tests := []struct {
+			name string
+			body string
+			want string
+		}{
+			{"bare CR before a dot", "a\r.\r\nb", "a\r\n.\r\nb"},
+			{"bare CR", "a\rb", "a\r\nb"},
+			{"bare LF", "a\nb", "a\r\nb"},
+			{"CRLF is kept", "a\r\nb", "a\r\nb"},
+			{"bare CR before CRLF", "a\r\r\nb", "a\r\n\r\nb"},
+			{"trailing bare CR", "a\r", "a\r\n"},
+		}
+		for _, encoding := range []Encoding{NoEncoding, EncodingUSASCII} {
+			for _, tt := range tests {
+				t.Run(encoding.String()+" "+tt.name, func(t *testing.T) {
+					message := testMessage(t, WithEncoding(encoding))
+					message.SetBodyString(TypeTextPlain, tt.body)
+					checkNoBareLineBreaks(t, message, "\r\n\r\n"+tt.want)
+				})
+			}
+		}
+		t.Run("CRLF split across two writes stays one CRLF", func(t *testing.T) {
+			message := testMessage(t, WithEncoding(NoEncoding))
+			message.SetBodyWriter(TypeTextPlain, func(w io.Writer) (int64, error) {
+				n1, err := io.WriteString(w, "a\r")
+				if err != nil {
+					return int64(n1), err
+				}
+				n2, err := io.WriteString(w, "\nb")
+				return int64(n1 + n2), err
+			})
+			checkNoBareLineBreaks(t, message, "\r\n\r\na\r\nb")
+		})
+		t.Run("bare CR in an 8bit alternative part", func(t *testing.T) {
+			message := testMessage(t)
+			message.AddAlternativeString(TypeTextHTML, "<p>a\r.\r\nb</p>", WithPartEncoding(NoEncoding))
+			checkNoBareLineBreaks(t, message, "<p>a\r\n.\r\nb</p>")
+		})
+		t.Run("bare CR in an 8bit attachment", func(t *testing.T) {
+			message := testMessage(t)
+			if err := message.AttachReader("file.txt", strings.NewReader("a\r.\r\nb"),
+				WithFileEncoding(NoEncoding)); err != nil {
+				t.Fatalf("failed to attach file: %s", err)
+			}
+			checkNoBareLineBreaks(t, message, "\r\n\r\na\r\n.\r\nb")
+		})
+	})
 }
 
 func TestMsg_WriteTo_FailingWriter(t *testing.T) {
@@ -9720,6 +9768,40 @@ func mailAddresses(t *testing.T) []*mail.Address {
 		addresses = append(addresses, addr)
 	}
 	return addresses
+}
+
+// checkNoBareLineBreaks writes the message and checks that the output contains
+// CR or LF outside of a CRLF pair and that WriteTo reports the bytes it wrote.
+func checkNoBareLineBreaks(t *testing.T, message *Msg, want string) {
+	t.Helper()
+	buffer := bytes.NewBuffer(nil)
+	n, err := message.WriteTo(buffer)
+	if err != nil {
+		t.Fatalf("failed to write message: %s", err)
+	}
+	if n != int64(buffer.Len()) {
+		t.Errorf("WriteTo returned %d bytes, but wrote %d bytes", n, buffer.Len())
+	}
+	if !strings.Contains(buffer.String(), want) {
+		t.Errorf("expected message to contain %q, got: %q", want, buffer.String())
+	}
+	if i := bareLineBreakIndex(buffer.String()); i >= 0 {
+		t.Errorf("expected no bare CR or LF, found one at offset %d: %q", i, buffer.String())
+	}
+}
+
+// bareLineBreakIndex returns the offset of the first CR or LF in data that is not part
+// of a CRLF pair.
+func bareLineBreakIndex(data string) int {
+	for i := 0; i < len(data); i++ {
+		switch {
+		case data[i] == '\r' && (i+1 == len(data) || data[i+1] != '\n'):
+			return i
+		case data[i] == '\n' && (i == 0 || data[i-1] != '\r'):
+			return i
+		}
+	}
+	return -1
 }
 
 // Fuzzing tests
