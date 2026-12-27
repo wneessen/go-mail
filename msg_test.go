@@ -16,6 +16,7 @@ import (
 	"fmt"
 	ht "html/template"
 	"io"
+	"io/fs"
 	"mime"
 	"net"
 	"net/mail"
@@ -24,6 +25,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/fstest"
 	ttpl "text/template"
 	"time"
 
@@ -9894,4 +9896,47 @@ func FuzzMsg_From(f *testing.F) {
 		}
 		m.Reset()
 	})
+}
+
+func TestMsg_AttachFromIOFS_closesFiles(t *testing.T) {
+	open := 0
+	files := openCountFS{fs: fstest.MapFS{"attachment.txt": {Data: []byte("test")}}, open: &open}
+	message := NewMsg()
+	if err := message.AttachFromIOFS("attachment.txt", files); err != nil {
+		t.Fatalf("failed to attach from fs.FS: %s", err)
+	}
+	if err := message.EmbedFromIOFS("attachment.txt", files); err != nil {
+		t.Fatalf("failed to embed from fs.FS: %s", err)
+	}
+	if open != 0 {
+		t.Errorf("expected all files to be closed, %d still open", open)
+	}
+}
+
+// openCountFS counts the files of the wrapped fs.FS that are open
+type openCountFS struct {
+	fs   fs.FS
+	open *int
+}
+
+// Open satisfies the fs.FS interface for the openCountFS type
+func (o openCountFS) Open(name string) (fs.File, error) {
+	file, err := o.fs.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	*o.open++
+	return openCountFile{File: file, open: o.open}, nil
+}
+
+// openCountFile reports its Close to the openCountFS it came from
+type openCountFile struct {
+	fs.File
+	open *int
+}
+
+// Close satisfies the io.Closer interface for the openCountFile type
+func (o openCountFile) Close() error {
+	*o.open--
+	return o.File.Close()
 }

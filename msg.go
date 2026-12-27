@@ -3128,10 +3128,12 @@ func fileFromIOFS(name string, iofs fs.FS) (*File, error) {
 		return nil, errors.New("fs.FS is nil")
 	}
 
-	_, err := iofs.Open(name)
+	// Only check that the file can be opened. The Writer opens it again.
+	probe, err := iofs.Open(name)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open file from fs.FS: %w", err)
 	}
+	_ = probe.Close()
 	return &File{
 		Name:   filepath.Base(name),
 		Header: make(map[string][]string),
