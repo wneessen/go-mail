@@ -111,6 +111,12 @@ const (
 	// envelope from address, if this has been set for the Msg.
 	HeaderEnvelopeFrom AddrHeader = "EnvelopeFrom"
 
+	// HeaderEnvelopeTo is the envelope TO header field.
+	//
+	// It is not included in the mail body and is used by the Client as the SMTP RCPT TO addresses
+	// instead of the To, Cc, and Bcc headers when set.
+	HeaderEnvelopeTo AddrHeader = "EnvelopeTo"
+
 	// HeaderFrom is the "From" header field.
 	HeaderFrom AddrHeader = "From"
 
@@ -231,7 +237,7 @@ func (a AddrHeader) String() string {
 // Parameters:
 //   - header: The string to check.
 func IsAddrHeader(header string) bool {
-	addrHeaderList := []string{"bcc", "cc", "envelopefrom", "from", "reply-to", "to"}
+	addrHeaderList := []string{"bcc", "cc", "envelopefrom", "envelopeto", "from", "reply-to", "to"}
 	for _, addrHeader := range addrHeaderList {
 		if addrHeader == strings.ToLower(header) {
 			return true

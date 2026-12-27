@@ -1065,6 +1065,90 @@ func TestMsg_EnvelopeFromFormat(t *testing.T) {
 	})
 }
 
+func TestMsg_EnvelopeTo(t *testing.T) {
+	t.Run("EnvelopeTo sets and overrides GetRecipients without changing To header", func(t *testing.T) {
+		message := NewMsg()
+		if err := message.From("sender@example.com"); err != nil {
+			t.Fatalf("From failed: %s", err)
+		}
+		if err := message.To("visible@example.com"); err != nil {
+			t.Fatalf("To failed: %s", err)
+		}
+		if err := message.Cc("cc@example.com"); err != nil {
+			t.Fatalf("Cc failed: %s", err)
+		}
+		if got := message.GetEnvelopeTo(); got != nil {
+			t.Fatalf("expected nil GetEnvelopeTo before setting, got %v", got)
+		}
+		// Fallback to To/Cc when EnvelopeTo is unset
+		rcpts, err := message.GetRecipients()
+		if err != nil {
+			t.Fatalf("GetRecipients fallback failed: %s", err)
+		}
+		if len(rcpts) != 2 || rcpts[0] != "<visible@example.com>" || rcpts[1] != "<cc@example.com>" {
+			t.Fatalf("unexpected fallback recipients: %v", rcpts)
+		}
+
+		if err := message.EnvelopeTo("env1@example.com", "env2@example.com"); err != nil {
+			t.Fatalf("EnvelopeTo failed: %s", err)
+		}
+		if err := message.AddEnvelopeTo("env3@example.com"); err != nil {
+			t.Fatalf("AddEnvelopeTo failed: %s", err)
+		}
+		if err := message.AddEnvelopeToFormat("Env Four", "env4@example.com"); err != nil {
+			t.Fatalf("AddEnvelopeToFormat failed: %s", err)
+		}
+		envTo := message.GetEnvelopeTo()
+		if len(envTo) != 4 {
+			t.Fatalf("expected 4 EnvelopeTo addresses, got %d", len(envTo))
+		}
+		rcpts, err = message.GetRecipients()
+		if err != nil {
+			t.Fatalf("GetRecipients with EnvelopeTo failed: %s", err)
+		}
+		if len(rcpts) != 4 || rcpts[0] != "<env1@example.com>" || rcpts[3] != "<env4@example.com>" {
+			t.Fatalf("unexpected EnvelopeTo recipients: %v", rcpts)
+		}
+
+		var buf bytes.Buffer
+		if _, err := message.WriteTo(&buf); err != nil {
+			t.Fatalf("WriteTo failed: %s", err)
+		}
+		body := buf.String()
+		if !strings.Contains(body, "To: <visible@example.com>") {
+			t.Fatalf("expected To header in message body, got:\n%s", body)
+		}
+		if strings.Contains(body, "env1@example.com") || strings.Contains(body, "EnvelopeTo") {
+			t.Fatalf("EnvelopeTo must not appear in message body, got:\n%s", body)
+		}
+	})
+
+	t.Run("EnvelopeTo validation and ignore invalid and mail address helpers", func(t *testing.T) {
+		message := NewMsg()
+		if err := message.EnvelopeTo("invalid"); err == nil {
+			t.Fatalf("EnvelopeTo should fail on invalid address")
+		}
+		if err := message.AddEnvelopeTo("invalid"); err == nil {
+			t.Fatalf("AddEnvelopeTo should fail on invalid address")
+		}
+		if err := message.AddEnvelopeToFormat("Name", "invalid"); err == nil {
+			t.Fatalf("AddEnvelopeToFormat should fail on invalid address")
+		}
+		message.EnvelopeToIgnoreInvalid("invalid", "valid@example.com")
+		if got := message.GetEnvelopeTo(); len(got) != 1 || got[0].Address != "valid@example.com" {
+			t.Fatalf("unexpected EnvelopeToIgnoreInvalid result: %v", got)
+		}
+		addr, err := mail.ParseAddress("Mail Addr <addr@example.com>")
+		if err != nil {
+			t.Fatalf("ParseAddress failed: %s", err)
+		}
+		message.EnvelopeToMailAddress(addr, nil)
+		if got := message.GetEnvelopeTo(); len(got) != 1 || got[0].Address != "addr@example.com" {
+			t.Fatalf("unexpected EnvelopeToMailAddress result: %v", got)
+		}
+	})
+}
+
 func TestMsg_From(t *testing.T) {
 	t.Run("From with valid address", func(t *testing.T) {
 		message := NewMsg()

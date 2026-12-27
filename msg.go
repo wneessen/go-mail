@@ -856,6 +856,50 @@ func (m *Msg) EnvelopeFromMailAddress(addr *mail.Address) {
 	m.SetAddrHeaderFromMailAddress(HeaderEnvelopeFrom, addr)
 }
 
+// EnvelopeTo sets one or more envelope "TO" addresses for the Msg.
+//
+// HeaderEnvelopeTo addresses are not included in the mail body and are used by the Client
+// for SMTP RCPT TO delivery instead of To, Cc, and Bcc when set.
+func (m *Msg) EnvelopeTo(rcpts ...string) error {
+	return m.SetAddrHeader(HeaderEnvelopeTo, rcpts...)
+}
+
+// EnvelopeToIgnoreInvalid sets one or more envelope "TO" addresses for the Msg, ignoring invalid ones.
+func (m *Msg) EnvelopeToIgnoreInvalid(rcpts ...string) {
+	m.SetAddrHeaderIgnoreInvalid(HeaderEnvelopeTo, rcpts...)
+}
+
+// EnvelopeToMailAddress sets one or more envelope "TO" addresses for the Msg using *mail.Address values.
+func (m *Msg) EnvelopeToMailAddress(rcpts ...*mail.Address) {
+	m.SetAddrHeaderFromMailAddress(HeaderEnvelopeTo, rcpts...)
+}
+
+// AddEnvelopeTo adds a single envelope "TO" address to the Msg.
+func (m *Msg) AddEnvelopeTo(rcpt string) error {
+	return m.addAddr(HeaderEnvelopeTo, rcpt)
+}
+
+// AddEnvelopeToMailAddress adds a single envelope "TO" *mail.Address to the Msg.
+func (m *Msg) AddEnvelopeToMailAddress(rcpt *mail.Address) {
+	addresses := append(m.addrHeader[HeaderEnvelopeTo], rcpt)
+	m.SetAddrHeaderFromMailAddress(HeaderEnvelopeTo, addresses...)
+}
+
+// AddEnvelopeToFormat adds a single envelope "TO" address with the provided name and email to the Msg.
+func (m *Msg) AddEnvelopeToFormat(name, addr string) error {
+	mailAddr, err := mailAddrFromNameAddr(name, addr)
+	if err != nil {
+		return err
+	}
+	m.AddEnvelopeToMailAddress(mailAddr)
+	return nil
+}
+
+// GetEnvelopeTo returns the envelope "TO" addresses set on the Msg, or nil if unset.
+func (m *Msg) GetEnvelopeTo() []*mail.Address {
+	return m.GetAddrHeader(HeaderEnvelopeTo)
+}
+
 // From sets the "FROM" address in the mail body for the Msg.
 //
 // The "FROM" address is included in the mail body and indicates the sender of the message to
@@ -1798,6 +1842,12 @@ func (m *Msg) GetSender(useFullAddr bool) (string, error) {
 //   - https://datatracker.ietf.org/doc/html/rfc5322#section-3.6.3
 func (m *Msg) GetRecipients() ([]string, error) {
 	var rcpts []string
+	if envTo, ok := m.addrHeader[HeaderEnvelopeTo]; ok && len(envTo) > 0 {
+		for _, r := range envTo {
+			rcpts = append(rcpts, mailAddressStringWithoutName(*r))
+		}
+		return rcpts, nil
+	}
 	for _, addressType := range []AddrHeader{HeaderTo, HeaderCc, HeaderBcc} {
 		addresses, ok := m.addrHeader[addressType]
 		if !ok || len(addresses) == 0 {
