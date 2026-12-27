@@ -4431,9 +4431,11 @@ func TestMsg_SetListUnsubscribeOneClick(t *testing.T) {
 		if message == nil {
 			t.Fatal("message is nil")
 		}
-		message.SetListUnsubscribeOneClick("https://example.com/u?id=123",
+		if err := message.SetListUnsubscribeOneClick("https://example.com/u?id=123",
 			"https://example.com/unsub?uid=123\r\nBcc: <evil@attacker.com",
-			`mailto:toni.tester@example.com`, `https://example.com/unsub?uid=543`)
+			`mailto:toni.tester@example.com`, `https://example.com/unsub?uid=543`); err != nil {
+			t.Fatalf("failed to set List-Unsubscribe: %s", err)
+		}
 		want := `<https://example.com/u?id=123>, <mailto:toni.tester@example.com>, ` +
 			`<https://example.com/unsub?uid=543>`
 		got := message.preformHeader[HeaderListUnsubscribe]
@@ -4471,7 +4473,9 @@ func TestMsg_SetListUnsubscribeOneClick(t *testing.T) {
 				if message == nil {
 					t.Fatal("message is nil")
 				}
-				message.SetListUnsubscribeOneClick(mainURL, tt.uri)
+				if err := message.SetListUnsubscribeOneClick(mainURL, tt.uri); err != nil {
+					t.Fatalf("failed to set List-Unsubscribe: %s", err)
+				}
 				got := message.preformHeader[HeaderListUnsubscribe]
 				if len(got) < 1 {
 					t.Fatal("List-Unsubscribe header empty")
@@ -4481,7 +4485,9 @@ func TestMsg_SetListUnsubscribeOneClick(t *testing.T) {
 				}
 				message.Reset()
 				message.preformHeader = make(map[Header][]string, 0)
-				message.SetListUnsubscribeOneClick(tt.uri)
+				if err := message.SetListUnsubscribeOneClick(tt.uri); err == nil && !tt.allowMain {
+					t.Fatal("expected List-Unsubscribe setting with invalid URL to fail")
+				}
 				got = message.preformHeader[HeaderListUnsubscribe]
 				if len(got) != 0 && !tt.allowMain {
 					t.Errorf("forbidden URI type %q should not be accepted by SetListUnsubscribe, got: %q", tt.uri, got)
