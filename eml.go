@@ -18,6 +18,10 @@ import (
 	"strings"
 )
 
+// maxEMLMultipartDepth is the maximum nesting depth of multipart/related and
+// multipart/alternative parts that EMLToMsg parsing follows.
+const maxEMLMultipartDepth = 100
+
 // EMLToMsgFromString parses a given EML string and returns a pre-filled Msg pointer.
 //
 // This function takes an EML formatted string, converts it into a bytes buffer, and then
@@ -105,7 +109,7 @@ func parseEML(parsedMsg *netmail.Message, bodybuf *bytes.Buffer, msg *Msg) error
 	if err := parseEMLHeaders(&parsedMsg.Header, msg); err != nil {
 		return fmt.Errorf("failed to parse EML headers: %w", err)
 	}
-	if err := parseEMLBodyParts(parsedMsg, bodybuf, msg); err != nil {
+	if err := parseEMLBodyParts(parsedMsg, bodybuf, msg, 0); err != nil {
 		return fmt.Errorf("failed to parse EML body parts: %w", err)
 	}
 	return nil
@@ -261,7 +265,10 @@ func parseEMLHeaders(mailHeader *netmail.Header, msg *Msg) error {
 //
 // Returns:
 //   - An error if any issues occur during the body parsing process; otherwise, returns nil.
-func parseEMLBodyParts(parsedMsg *netmail.Message, bodybuf *bytes.Buffer, msg *Msg) error {
+func parseEMLBodyParts(parsedMsg *netmail.Message, bodybuf *bytes.Buffer, msg *Msg, depth int) error {
+	if depth >= maxEMLMultipartDepth {
+		return fmt.Errorf("multipart nesting too deep: exceeds %d levels", maxEMLMultipartDepth)
+	}
 	// Extract the transfer encoding of the body
 	mediatype, params, err := mime.ParseMediaType(parsedMsg.Header.Get(HeaderContentType.String()))
 	if err != nil {
@@ -296,7 +303,7 @@ func parseEMLBodyParts(parsedMsg *netmail.Message, bodybuf *bytes.Buffer, msg *M
 			return fmt.Errorf("failed to parse plain body: %w", err)
 		}
 	case strings.HasPrefix(strings.ToLower(mediatype), "multipart/"):
-		if err = parseEMLMultipart(params, bodybuf, msg); err != nil {
+		if err = parseEMLMultipart(params, bodybuf, msg, depth); err != nil {
 			return fmt.Errorf("failed to parse multipart body: %w", err)
 		}
 	default:
@@ -370,7 +377,7 @@ func parseEMLBodyPlain(mediatype string, parsedMsg *netmail.Message, bodybuf *by
 // Returns:
 //   - An error if any issues occur during the parsing of the multipart body; otherwise,
 //     returns nil.
-func parseEMLMultipart(params map[string]string, bodybuf *bytes.Buffer, msg *Msg) error {
+func parseEMLMultipart(params map[string]string, bodybuf *bytes.Buffer, msg *Msg, depth int) error {
 	boundary, ok := params["boundary"]
 	if !ok {
 		return fmt.Errorf("no boundary tag found in multipart body")
@@ -400,7 +407,7 @@ ReadNextPart:
 				if _, err = relatedBuf.ReadFrom(multiPart); err != nil {
 					return fmt.Errorf("failed to read related multipart message to buffer: %w", err)
 				}
-				if err := parseEMLBodyParts(relatedPart, relatedBuf, msg); err != nil {
+				if err := parseEMLBodyParts(relatedPart, relatedBuf, msg, depth+1); err != nil {
 					return fmt.Errorf("failed to parse related multipart body: %w", err)
 				}
 				goto ReadNextPart
