@@ -961,23 +961,29 @@ func TestScramAuth(t *testing.T) {
 		authString string
 		hash       func() hash.Hash
 		isPlus     bool
+		iters      *int
 	}{
-		{"SCRAM-SHA-1 (no TLS)", false, "SCRAM-SHA-1", sha1.New, false},
-		{"SCRAM-SHA-256 (no TLS)", false, "SCRAM-SHA-256", sha256.New, false},
-		{"SCRAM-SHA-1 (with TLS)", true, "SCRAM-SHA-1", sha1.New, false},
-		{"SCRAM-SHA-256 (with TLS)", true, "SCRAM-SHA-256", sha256.New, false},
-		{"SCRAM-SHA-1-PLUS", true, "SCRAM-SHA-1-PLUS", sha1.New, true},
-		{"SCRAM-SHA-256-PLUS", true, "SCRAM-SHA-256-PLUS", sha256.New, true},
+		{"SCRAM-SHA-1 (no TLS)", false, "SCRAM-SHA-1", sha1.New, false, nil},
+		{"SCRAM-SHA-256 (no TLS)", false, "SCRAM-SHA-256", sha256.New, false, nil},
+		{"SCRAM-SHA-1 (with TLS)", true, "SCRAM-SHA-1", sha1.New, false, nil},
+		{"SCRAM-SHA-256 (with TLS)", true, "SCRAM-SHA-256", sha256.New, false, nil},
+		{"SCRAM-SHA-1-PLUS", true, "SCRAM-SHA-1-PLUS", sha1.New, true, nil},
+		{"SCRAM-SHA-256-PLUS", true, "SCRAM-SHA-256-PLUS", sha256.New, true, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name+" succeeds on test server", func(t *testing.T) {
 			featureSet := testserver.CommonFeatures(testserver.FeatureAuth(tt.authString))
+			iters := int(0)
+			if tt.iters != nil {
+				iters = *tt.iters
+			}
 			server := testserver.New(t, &testserver.Config{
-				TestSCRAM:   true,
-				HashFunc:    tt.hash,
-				FeatureSet:  featureSet,
-				SSLListener: tt.tls,
-				IsSCRAMPlus: tt.isPlus,
+				TestSCRAM:       true,
+				HashFunc:        tt.hash,
+				FeatureSet:      featureSet,
+				SSLListener:     tt.tls,
+				IsSCRAMPlus:     tt.isPlus,
+				SCRAMIterations: iters,
 			})
 			serverPort := server.Port()
 
@@ -1087,17 +1093,139 @@ func TestScramAuth(t *testing.T) {
 				t.Error("expected authentication to fail")
 			}
 		})
+		t.Run(tt.name+" fails with too low iteration count", func(t *testing.T) {
+			featureSet := testserver.CommonFeatures(testserver.FeatureAuth(tt.authString))
+			server := testserver.New(t, &testserver.Config{
+				TestSCRAM:       true,
+				HashFunc:        tt.hash,
+				FeatureSet:      featureSet,
+				SSLListener:     tt.tls,
+				IsSCRAMPlus:     tt.isPlus,
+				SCRAMIterations: 42,
+			})
+			serverPort := server.Port()
+
+			var client *Client
+			switch tt.tls {
+			case true:
+				tlsConfig := getTLSConfig(t)
+				conn, err := tls.Dial("tcp", fmt.Sprintf("%s:%d", TestServerAddr, serverPort), tlsConfig)
+				if err != nil {
+					t.Fatalf("failed to dial TLS server: %v", err)
+				}
+				client, err = NewClient(conn, TestServerAddr)
+				if err != nil {
+					t.Fatalf("failed to connect to test server: %s", err)
+				}
+			case false:
+				var err error
+				client, err = Dial(fmt.Sprintf("%s:%d", TestServerAddr, serverPort))
+				if err != nil {
+					t.Fatalf("failed to connect to test server: %s", err)
+				}
+			}
+
+			var auth Auth
+			switch tt.authString {
+			case "SCRAM-SHA-1":
+				auth = ScramSHA1Auth("username", "password")
+			case "SCRAM-SHA-256":
+				auth = ScramSHA256Auth("username", "password")
+			case "SCRAM-SHA-1-PLUS":
+				tlsConnState, err := client.GetTLSConnectionState()
+				if err != nil {
+					t.Fatalf("failed to get TLS connection state: %s", err)
+				}
+				auth = ScramSHA1PlusAuth("username", "password", tlsConnState)
+			case "SCRAM-SHA-256-PLUS":
+				tlsConnState, err := client.GetTLSConnectionState()
+				if err != nil {
+					t.Fatalf("failed to get TLS connection state: %s", err)
+				}
+				auth = ScramSHA256PlusAuth("username", "password", tlsConnState)
+			default:
+				t.Fatalf("unexpected auth string: %s", tt.authString)
+			}
+			err := client.Auth(auth)
+			if err == nil {
+				t.Error("expected authentication to fail")
+			}
+			if !strings.Contains(err.Error(), "too low") {
+				t.Errorf("expected iterations too low error, got: %s", err)
+			}
+		})
+		t.Run(tt.name+" fails with too high iteration count", func(t *testing.T) {
+			featureSet := testserver.CommonFeatures(testserver.FeatureAuth(tt.authString))
+			server := testserver.New(t, &testserver.Config{
+				TestSCRAM:       true,
+				HashFunc:        tt.hash,
+				FeatureSet:      featureSet,
+				SSLListener:     tt.tls,
+				IsSCRAMPlus:     tt.isPlus,
+				SCRAMIterations: scramUpperLimit + 1024,
+			})
+			serverPort := server.Port()
+
+			var client *Client
+			switch tt.tls {
+			case true:
+				tlsConfig := getTLSConfig(t)
+				conn, err := tls.Dial("tcp", fmt.Sprintf("%s:%d", TestServerAddr, serverPort), tlsConfig)
+				if err != nil {
+					t.Fatalf("failed to dial TLS server: %v", err)
+				}
+				client, err = NewClient(conn, TestServerAddr)
+				if err != nil {
+					t.Fatalf("failed to connect to test server: %s", err)
+				}
+			case false:
+				var err error
+				client, err = Dial(fmt.Sprintf("%s:%d", TestServerAddr, serverPort))
+				if err != nil {
+					t.Fatalf("failed to connect to test server: %s", err)
+				}
+			}
+
+			var auth Auth
+			switch tt.authString {
+			case "SCRAM-SHA-1":
+				auth = ScramSHA1Auth("username", "password")
+			case "SCRAM-SHA-256":
+				auth = ScramSHA256Auth("username", "password")
+			case "SCRAM-SHA-1-PLUS":
+				tlsConnState, err := client.GetTLSConnectionState()
+				if err != nil {
+					t.Fatalf("failed to get TLS connection state: %s", err)
+				}
+				auth = ScramSHA1PlusAuth("username", "password", tlsConnState)
+			case "SCRAM-SHA-256-PLUS":
+				tlsConnState, err := client.GetTLSConnectionState()
+				if err != nil {
+					t.Fatalf("failed to get TLS connection state: %s", err)
+				}
+				auth = ScramSHA256PlusAuth("username", "password", tlsConnState)
+			default:
+				t.Fatalf("unexpected auth string: %s", tt.authString)
+			}
+			err := client.Auth(auth)
+			if err == nil {
+				t.Error("expected authentication to fail")
+			}
+			if !strings.Contains(err.Error(), "exceeds the upper bound") {
+				t.Errorf("expected iterations too high error, got: %s", err)
+			}
+		})
+		t.Run("ScramAuth_Next with nonsense parameter", func(t *testing.T) {
+			auth := ScramSHA1Auth("username", "password")
+			_, err := auth.Next([]byte("x=nonsense"), true)
+			if err == nil {
+				t.Fatal("expected authentication to fail")
+			}
+			if !errors.Is(err, ErrUnexpectedServerResponse) {
+				t.Errorf("expected ErrUnexpectedServerResponse, got %s", err)
+			}
+		})
 	}
-	t.Run("ScramAuth_Next with nonsense parameter", func(t *testing.T) {
-		auth := ScramSHA1Auth("username", "password")
-		_, err := auth.Next([]byte("x=nonsense"), true)
-		if err == nil {
-			t.Fatal("expected authentication to fail")
-		}
-		if !errors.Is(err, ErrUnexpectedServerResponse) {
-			t.Errorf("expected ErrUnexpectedServerResponse, got %s", err)
-		}
-	})
 }
 
 func TestScramAuth_normalizeString(t *testing.T) {
@@ -1264,7 +1392,7 @@ func TestScramAuth_handleServerFirstResponse(t *testing.T) {
 			username: "username",
 			password: "\u0000example\uFFFEstring\u001F",
 		}
-		_, err := auth.handleServerFirstResponse([]byte("r=VGVzdDEyMw==,s=VGVzdDEyMw==,i=0"))
+		_, err := auth.handleServerFirstResponse([]byte("r=VGVzdDEyMw==,s=VGVzdDEyMw==,i=4096"))
 		if err == nil {
 			t.Error("handleServerFirstResponse should fail on invalid response")
 		}

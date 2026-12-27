@@ -23,6 +23,11 @@ import (
 	"golang.org/x/text/secure/precis"
 )
 
+const (
+	scramLowerLimit = 4096
+	scramUpperLimit = 1024 * 1000
+)
+
 // scramAuth represents a SCRAM (Salted Challenge Response Authentication Mechanism) client and
 // satisfies the smtp.Auth interface.
 type scramAuth struct {
@@ -206,6 +211,12 @@ func (a *scramAuth) handleServerFirstResponse(fromServer []byte) ([]byte, error)
 	iterations, err := strconv.Atoi(string(parts[2][2:]))
 	if err != nil {
 		return nil, fmt.Errorf("invalid iterations: %w", err)
+	}
+	if iterations < scramLowerLimit {
+		return nil, fmt.Errorf("iteration count %d too low, expecting at least %d", iterations, scramLowerLimit)
+	}
+	if iterations > scramUpperLimit {
+		return nil, fmt.Errorf("iteration count %d exceeds the upper bound of %d", iterations, scramUpperLimit)
 	}
 	a.iterations = iterations
 

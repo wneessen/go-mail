@@ -29,9 +29,10 @@ import (
 // fields are present. We have actual real authentication tests for all SCRAM modes in the
 // go-mail client_test.go
 type testSCRAMSMTP struct {
-	nonce     string
-	h         func() hash.Hash
-	tlsServer bool
+	nonce      string
+	h          func() hash.Hash
+	tlsServer  bool
+	iterations int
 }
 
 // handleSCRAMAuth performs the SCRAM exchange on the session's buffered reader and writer. The
@@ -86,9 +87,13 @@ func (s *testSCRAMSMTP) handleSCRAMAuth(reader *bufio.Reader, writer *bufio.Writ
 		return
 	}
 
+	iters := 4096 // Default iterations count
+	if s.iterations > 0 {
+		iters = s.iterations
+	}
 	s.nonce = clientNonce + "server_nonce"
-	serverFirstMessage := fmt.Sprintf("r=%s,s=%s,i=4096", s.nonce,
-		base64.StdEncoding.EncodeToString([]byte("salt")))
+	serverFirstMessage := fmt.Sprintf("r=%s,s=%s,i=%d", s.nonce,
+		base64.StdEncoding.EncodeToString([]byte("salt")), iters)
 	_ = writeLinef("%d %s", smtpCodeServerChallenge,
 		base64.StdEncoding.EncodeToString([]byte(serverFirstMessage)))
 	authMsg = authMsg + "," + serverFirstMessage

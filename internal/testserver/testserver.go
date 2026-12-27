@@ -139,6 +139,9 @@ type Config struct {
 	// IsSCRAMPlus makes the SCRAM exchange expect channel binding.
 	IsSCRAMPlus bool
 
+	// SCRAMIterations represents the iteration count for the PBKDF2
+	SCRAMIterations int
+
 	// HashFunc is the hash function used for the SCRAM exchange.
 	HashFunc func() hash.Hash
 
