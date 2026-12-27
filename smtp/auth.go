@@ -24,6 +24,9 @@ var (
 	ErrUnexpectedServerResponse = errors.New("unexpected server response")
 	// ErrWrongHostname is an error indicating that the provided hostname does not match the expected value.
 	ErrWrongHostname = errors.New("wrong host name")
+	// ErrSCRAMServerNotVerified is an error indicating that the server reported a successful SCRAM
+	// authentication without having proven its identity.
+	ErrSCRAMServerNotVerified = errors.New("SCRAM server signature not verified")
 )
 
 // Auth is implemented by an SMTP authentication mechanism.

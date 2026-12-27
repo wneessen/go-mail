@@ -155,25 +155,8 @@ func (s *session) handleAuth(data string) {
 		s.writeLinef("%d 5.7.8 Error: authentication failed", smtpCodeAuthFailed)
 		return
 	}
-	if s.config.TestSCRAM {
-		parts := strings.Split(data, " ")
-		if len(parts) < 2 {
-			s.writeLinef("%d Unrecognized authentication mechanism", smtpCodeUnknownAuth)
-			return
-		}
-		switch parts[1] {
-		case "SCRAM-SHA-1", "SCRAM-SHA-256", "SCRAM-SHA-1-PLUS", "SCRAM-SHA-256-PLUS":
-		default:
-			s.writeLinef("%d Unrecognized authentication mechanism", smtpCodeUnknownAuth)
-			return
-		}
-		scram := &testSCRAMSMTP{
-			tlsServer:  s.config.IsSCRAMPlus,
-			h:          s.config.HashFunc,
-			iterations: s.config.SCRAMIterations,
-		}
-		s.writeLinef("%d ", smtpCodeServerChallenge)
-		scram.handleSCRAMAuth(s.reader, s.writer)
+	if s.config.TestSCRAM || strings.HasPrefix(data, "AUTH SCRAM-") {
+		s.handleSCRAM(data)
 		return
 	}
 	if s.config.TestNTLMv2 {
@@ -195,6 +178,34 @@ func (s *session) handleAuth(data string) {
 		return
 	}
 	s.writeLinef("%d 2.7.0 Authentication successful", smtpCodeAuthSuccess)
+}
+
+// handleSCRAM performs a SCRAM exchange for an AUTH command. The hash function
+// and channel binding follow the mechanism unless the Config sets them.
+func (s *session) handleSCRAM(data string) {
+	parts := strings.Split(data, " ")
+	if len(parts) < 2 {
+		s.writeLinef("%d Unrecognized authentication mechanism", smtpCodeUnknownAuth)
+		return
+	}
+	hashFunc, ok := scramHashFuncs[parts[1]]
+	if !ok {
+		s.writeLinef("%d Unrecognized authentication mechanism", smtpCodeUnknownAuth)
+		return
+	}
+	if s.config.HashFunc != nil {
+		hashFunc = s.config.HashFunc
+	}
+	scram := &testSCRAMSMTP{
+		tlsServer:        s.config.IsSCRAMPlus || strings.HasSuffix(parts[1], "-PLUS"),
+		h:                hashFunc,
+		omitSignature:    s.config.SCRAMOmitServerSignature,
+		earlySignature:   s.config.SCRAMEarlyServerSignature,
+		invalidSignature: s.config.SCRAMInvalidServerSignature,
+		iterations:       s.config.SCRAMIterations,
+	}
+	s.writeLinef("%d ", smtpCodeServerChallenge)
+	scram.handleSCRAMAuth(s.reader, s.writer)
 }
 
 // handleData handles the DATA command.

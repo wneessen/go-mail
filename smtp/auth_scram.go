@@ -23,9 +23,26 @@ import (
 	"golang.org/x/text/secure/precis"
 )
 
+// scramState is the step a SCRAM exchange has reached.
+type scramState int
+
 const (
+	// scramLowerLimit is the minimum iteration count for SCRAM auth
 	scramLowerLimit = 4096
+	// scramUpperLimit is the maximum iteration count for SCRAM auth
 	scramUpperLimit = 1024 * 1000
+
+	// scramStateInit represents the initial state in which no client message has been sent yet.
+	scramStateInit scramState = iota
+	// scramStateClientFirstSent represents the state in which the client-first message has been
+	// sent.
+	scramStateClientFirstSent
+	// scramStateClientFinalSent represents the state in which the client-final message has been
+	// sent and the server-final message (v=) is expected.
+	scramStateClientFinalSent
+	// scramStateServerVerified represents the verified state in which the server signature has
+	// been verified.
+	scramStateServerVerified
 )
 
 // scramAuth represents a SCRAM (Salted Challenge Response Authentication Mechanism) client and
@@ -38,6 +55,7 @@ type scramAuth struct {
 	isPlus                                      bool
 	tlsConnState                                *tls.ConnectionState
 	bindData                                    []byte
+	state                                       scramState
 }
 
 // ScramSHA1Auth creates and returns a new SCRAM-SHA-1 authentication mechanism with the given
@@ -95,30 +113,56 @@ func (a *scramAuth) Start(_ *ServerInfo) (string, []byte, error) {
 
 // Next processes the server's challenge and returns the client's response for SCRAM authentication.
 func (a *scramAuth) Next(fromServer []byte, more bool) ([]byte, error) {
-	if more {
-		if len(fromServer) == 0 {
-			a.reset()
-			return a.initialClientMessage()
+	if !more {
+		return a.handleServerSuccess()
+	}
+	if len(fromServer) == 0 {
+		a.reset()
+		resp, err := a.initialClientMessage()
+		if err != nil {
+			return nil, err
 		}
-		switch {
-		case bytes.HasPrefix(fromServer, []byte("r=")):
-			resp, err := a.handleServerFirstResponse(fromServer)
-			if err != nil {
-				a.reset()
-				return nil, err
-			}
-			return resp, nil
-		case bytes.HasPrefix(fromServer, []byte("v=")):
-			resp, err := a.handleServerValidationMessage(fromServer)
-			if err != nil {
-				a.reset()
-				return nil, err
-			}
-			return resp, nil
-		default:
-			a.reset()
-			return nil, fmt.Errorf("%w: %s", ErrUnexpectedServerResponse, string(fromServer))
-		}
+		a.state = scramStateClientFirstSent
+		return resp, nil
+	}
+	switch {
+	case bytes.HasPrefix(fromServer, []byte("r=")):
+		return a.step(scramStateClientFirstSent, scramStateClientFinalSent, fromServer,
+			a.handleServerFirstResponse)
+	case bytes.HasPrefix(fromServer, []byte("v=")):
+		return a.step(scramStateClientFinalSent, scramStateServerVerified, fromServer,
+			a.handleServerValidationMessage)
+	default:
+		a.reset()
+		return nil, fmt.Errorf("%w: %s", ErrUnexpectedServerResponse, string(fromServer))
+	}
+}
+
+// step runs handler on the server message if the exchange is in the expected state and moves it
+// to the next state. On any error the exchange is reset.
+func (a *scramAuth) step(expected, next scramState, fromServer []byte,
+	handler func([]byte) ([]byte, error),
+) ([]byte, error) {
+	if a.state != expected {
+		a.reset()
+		return nil, fmt.Errorf("%w: out of order: %s", ErrUnexpectedServerResponse, string(fromServer))
+	}
+	resp, err := handler(fromServer)
+	if err != nil {
+		a.reset()
+		return nil, err
+	}
+	a.state = next
+	return resp, nil
+}
+
+// handleServerSuccess handles the server's report of a successful authentication. It fails
+// unless the server signature has been verified before.
+func (a *scramAuth) handleServerSuccess() ([]byte, error) {
+	verified := a.state == scramStateServerVerified
+	a.reset()
+	if !verified {
+		return nil, ErrSCRAMServerNotVerified
 	}
 	return nil, nil
 }
@@ -130,6 +174,7 @@ func (a *scramAuth) reset() {
 	a.saltedPwd = nil
 	a.authMessage = nil
 	a.iterations = 0
+	a.state = scramStateInit
 }
 
 // initialClientMessage generates the initial message for SCRAM authentication, including a nonce and

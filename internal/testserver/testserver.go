@@ -133,17 +133,31 @@ type Config struct {
 	// garbage without closing the connection.
 	SimulateShortResponse bool
 
-	// TestSCRAM makes the server perform a SCRAM exchange on AUTH.
+	// TestSCRAM makes the server perform a SCRAM exchange on AUTH, and reject any mechanism that
+	// is not SCRAM.
 	TestSCRAM bool
 
-	// IsSCRAMPlus makes the SCRAM exchange expect channel binding.
+	// IsSCRAMPlus makes the SCRAM exchange expect channel binding. A -PLUS mechanism always
+	// expects it.
 	IsSCRAMPlus bool
 
 	// SCRAMIterations represents the iteration count for the PBKDF2
 	SCRAMIterations int
 
-	// HashFunc is the hash function used for the SCRAM exchange.
+	// HashFunc is the hash function used for the SCRAM exchange. If nil, the hash function of
+	// the mechanism is used.
 	HashFunc func() hash.Hash
+
+	// SCRAMOmitServerSignature makes the SCRAM exchange answer the client-final message with
+	// "235".
+	SCRAMOmitServerSignature bool
+
+	// SCRAMEarlyServerSignature makes the SCRAM exchange answer the client-first message with a
+	// server signature (v=) instead of a server-first message.
+	SCRAMEarlyServerSignature bool
+
+	// SCRAMInvalidServerSignature makes the SCRAM exchange send a wrong server signature (v=).
+	SCRAMInvalidServerSignature bool
 
 	// TestNTLMv2 makes the server perform an NTLMv2 exchange.
 	TestNTLMv2 bool

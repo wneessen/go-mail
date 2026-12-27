@@ -148,6 +148,11 @@ text = 'G406:'
 linters = ['staticcheck']
 path = 'internal/testserver/auth.go'
 text = 'SA1019:'
+## SHA-1 is required for SCRAM-SHA-1 in the SMTP test server
+[[linters.exclusions.rules]]
+linters = ['gosec']
+path = 'internal/testserver/auth.go'
+text = 'G505:'
 
 [formatters]
 enable = ['gofmt', 'gofumpt']
