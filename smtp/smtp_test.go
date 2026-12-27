@@ -2620,6 +2620,58 @@ func TestClient_Data(t *testing.T) {
 			t.Error("expected data writer to fail")
 		}
 	})
+	t.Run("bare line breaks", func(t *testing.T) {
+		tests := []struct {
+			name   string
+			writes []string
+			want   string
+		}{
+			{"bare CR before a dot", []string{"a\r.\r\nb\r\n"}, "a\r\n..\r\nb\r\n"},
+			{"bare CR before a dot across writes", []string{"a\r", ".\r\nb\r\n"}, "a\r\n..\r\nb\r\n"},
+			{"CRLF across writes", []string{"a\r", "\n.b\r\n"}, "a\r\n..b\r\n"},
+			{"bare CR before CRLF", []string{"a\r\r\n.\r\n"}, "a\r\n\r\n..\r\n"},
+			{"bare LF", []string{"a\n.b\r\n"}, "a\r\n..b\r\n"},
+			{"trailing bare CR", []string{"a\r"}, "a\r\n.\r\n"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				echoBuffer := bytes.NewBuffer(nil)
+				config := &testserver.Config{
+					EchoBuffer: echoBuffer,
+					FeatureSet: testserver.Features(testserver.Feature8BitMIME),
+				}
+				server := testserver.New(t, config)
+				client, err := Dial(fmt.Sprintf("%s:%d", TestServerAddr, server.Port()))
+				if err != nil {
+					t.Fatalf("failed to dial to test server: %s", err)
+				}
+				t.Cleanup(func() { _ = client.Close() })
+
+				writer, err := client.Data()
+				if err != nil {
+					t.Fatalf("failed to create data writer: %s", err)
+				}
+				for _, data := range tt.writes {
+					if _, err = writer.Write([]byte(data)); err != nil {
+						t.Fatalf("failed to write data to test server: %s", err)
+					}
+				}
+				if err = writer.Close(); err != nil {
+					t.Fatalf("failed to close data writer: %s", err)
+				}
+
+				config.BufferMutex.RLock()
+				echo := echoBuffer.String()
+				config.BufferMutex.RUnlock()
+				if !strings.Contains(echo, "DATA\r\n354 End data with <CR><LF>.<CR><LF>\r\n"+tt.want) {
+					t.Errorf("expected DATA stream %q, got: %q", tt.want, echo)
+				}
+				if strings.Contains(echo, "\r.\r") {
+					t.Errorf("expected no <CR>.<CR> in the SMTP session, got: %q", echo)
+				}
+			})
+		}
+	})
 }
 
 func TestDataCloser_ServerResponse(t *testing.T) {
