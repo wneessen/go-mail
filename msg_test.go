@@ -1149,6 +1149,80 @@ func TestMsg_EnvelopeTo(t *testing.T) {
 	})
 }
 
+func TestMsg_EnvelopeToPrivateRecipients(t *testing.T) {
+	m := NewMsg()
+	if err := m.From("sender@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.EnvelopeTo("alice@example.com", "bob@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if _, err := m.WriteTo(&buf); err != nil {
+		t.Fatal(err)
+	}
+	for _, address := range []string{"alice@example.com", "bob@example.com"} {
+		if strings.Contains(buf.String(), address) {
+			t.Errorf("message exposed envelope recipient %s", address)
+		}
+	}
+	got, err := m.GetRecipients()
+	want := []string{"<alice@example.com>", "<bob@example.com>"}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("recipients after serialization = %v, %v, want %v", got, err, want)
+	}
+	m.EnvelopeToMailAddress()
+	if _, err := m.GetRecipients(); !errors.Is(err, ErrNoRcptAddresses) {
+		t.Errorf("after clearing envelope recipients, got %v, want ErrNoRcptAddresses", err)
+	}
+}
+
+func TestMsg_EnvelopeToSMTP(t *testing.T) {
+	var transcript bytes.Buffer
+	cfg := &testserver.Config{EchoBuffer: &transcript, FeatureSet: testserver.CommonFeatures()}
+	server := testserver.New(t, cfg)
+	client, err := NewClient(TestServerAddr, WithPort(server.Port()), WithTLSPolicy(NoTLS))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := NewMsg()
+	for _, err := range []error{
+		m.From("valid-from@domain.tld"),
+		m.To("visible@example.com"),
+		m.Cc("copy@example.com"),
+		m.Bcc("blind@example.com"),
+		m.EnvelopeTo("valid-to@domain.tld"),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.SetBodyString(TypeTextPlain, "Test delivery")
+	if err := client.DialAndSend(m); err != nil {
+		t.Fatal(err)
+	}
+	cfg.BufferMutex.RLock()
+	wire := transcript.String()
+	cfg.BufferMutex.RUnlock()
+	if strings.Count(wire, "RCPT TO:") != 1 || !strings.Contains(wire, "RCPT TO:<valid-to@domain.tld>") {
+		t.Errorf("expected only the envelope recipient in SMTP commands, got %s", wire)
+	}
+	if strings.Count(wire, "valid-to@domain.tld") != 1 || strings.Contains(wire, "blind@example.com") {
+		t.Errorf("private recipient exposed in SMTP data: %s", wire)
+	}
+	for _, header := range []string{"To: <visible@example.com>", "Cc: <copy@example.com>"} {
+		if !strings.Contains(wire, header) {
+			t.Errorf("missing header %q in %s", header, wire)
+		}
+	}
+	m.EnvelopeToMailAddress()
+	got, err := m.GetRecipients()
+	want := []string{"<visible@example.com>", "<copy@example.com>", "<blind@example.com>"}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("recipients after clearing override = %v, %v, want %v", got, err, want)
+	}
+}
+
 func TestMsg_From(t *testing.T) {
 	t.Run("From with valid address", func(t *testing.T) {
 		message := NewMsg()
