@@ -3852,10 +3852,13 @@ func TestClient_sendSingleMsg(t *testing.T) {
 	t.Run("connect and send email but fail on data init", func(t *testing.T) {
 		ctx := t.Context()
 		featureSet := testserver.CommonFeatures()
-		server := testserver.New(t, &testserver.Config{
+		echoBuffer := bytes.NewBuffer(nil)
+		config := &testserver.Config{
+			EchoBuffer:     echoBuffer,
 			FailOnDataInit: true,
 			FeatureSet:     featureSet,
-		})
+		}
+		server := testserver.New(t, config)
 		serverPort := server.Port()
 
 		message := testMessage(t)
@@ -3888,6 +3891,11 @@ func TestClient_sendSingleMsg(t *testing.T) {
 		}
 		if sendErr.Reason != ErrSMTPData {
 			t.Errorf("expected ErrSMTPData, got %s", sendErr.Reason)
+		}
+		config.BufferMutex.RLock()
+		defer config.BufferMutex.RUnlock()
+		if !strings.Contains(echoBuffer.String(), "RSET") {
+			t.Errorf("expected the mail transaction to be reset, got:\n%s", echoBuffer.String())
 		}
 	})
 	t.Run("connect and send email but fail on data close", func(t *testing.T) {
