@@ -1702,6 +1702,15 @@ func TestEMLToMsgMultipartRoundTrip(t *testing.T) {
 			2, 1,
 		},
 		{
+			"mixed with a boundary that needs quotes",
+			header + "Content-Type: multipart/mixed; boundary=\"----=_NextPart_000_0012_01DB4A.6F2C1D40\"\r\n\r\n" +
+				"------=_NextPart_000_0012_01DB4A.6F2C1D40\r\nContent-Type: text/plain; charset=\"UTF-8\"\r\n\r\nSee attached.\r\n" +
+				"------=_NextPart_000_0012_01DB4A.6F2C1D40\r\nContent-Type: application/pdf; name=\"report.pdf\"\r\n" +
+				"Content-Disposition: attachment; filename=\"report.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\n" +
+				"JVBERi0xLjQK\r\n------=_NextPart_000_0012_01DB4A.6F2C1D40--\r\n",
+			1, 1,
+		},
+		{
 			"signed",
 			header + "Content-Type: multipart/signed; protocol=\"application/pkcs7-signature\"; micalg=sha-256; boundary=\"SSS\"\r\n\r\n" +
 				"--SSS\r\nContent-Type: text/plain; charset=\"UTF-8\"\r\n\r\nSigned text.\r\n" +
