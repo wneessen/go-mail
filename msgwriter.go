@@ -285,8 +285,12 @@ func (mw *msgWriter) startMP(msg *Msg, mimeType MIMEType, boundary string) strin
 		mw.setErr(multiPartWriter.SetBoundary(boundary))
 	}
 
-	contentType := fmt.Sprintf("multipart/%s;\r\n boundary=%s", mimeType,
-		multiPartWriter.Boundary())
+	boundaryParam := multiPartWriter.Boundary()
+	// RFC 2045 section 5.1 requires quotes around a value that contains a tspecial or a space.
+	if strings.ContainsAny(boundaryParam, "()<>@,;:\\\"/[]?= ") {
+		boundaryParam = `"` + boundaryParam + `"`
+	}
+	contentType := fmt.Sprintf("multipart/%s;\r\n boundary=%s", mimeType, boundaryParam)
 	mw.multiPartWriter[mw.depth] = multiPartWriter
 
 	// Do not write Content-Type if the header was already written as part of genHeaders.

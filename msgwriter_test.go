@@ -245,6 +245,37 @@ func TestMsgWriter_writeMsg(t *testing.T) {
 			t.Errorf("expected end boundary, got: %s", buffer.String())
 		}
 	})
+	t.Run("msgWriter quotes the boundary parameter only if needed", func(t *testing.T) {
+		tests := []struct {
+			boundary string
+			param    string
+		}{
+			{"testboundary", "testboundary"},
+			{"test'+_-.boundary", "test'+_-.boundary"},
+			{"----=_NextPart_000_0012", `"----=_NextPart_000_0012"`},
+			{"test:boundary", `"test:boundary"`},
+			{"test boundary", `"test boundary"`},
+		}
+		for _, tt := range tests {
+			t.Run(tt.boundary, func(t *testing.T) {
+				buffer := bytes.NewBuffer(nil)
+				msgwriter.writer = buffer
+				message := testMessage(t, WithBoundary(tt.boundary))
+				message.AttachFile("testdata/attachment.txt")
+				msgwriter.writeMsg(message)
+				if msgwriter.err != nil {
+					t.Fatalf("msgWriter failed to write: %s", msgwriter.err)
+				}
+				want := "Content-Type: multipart/mixed;\r\n boundary=" + tt.param + "\r\n"
+				if !strings.Contains(buffer.String(), want) {
+					t.Errorf("expected header %q, got: %s", want, buffer.String())
+				}
+				if !strings.Contains(buffer.String(), "\r\n--"+tt.boundary+"\r\n") {
+					t.Errorf("expected boundary %q without quotes in the body, got: %s", tt.boundary, buffer.String())
+				}
+			})
+		}
+	})
 	t.Run("msgWriter writes a application/pgp-encrypted message", func(t *testing.T) {
 		buffer := bytes.NewBuffer(nil)
 		msgwriter.writer = buffer
