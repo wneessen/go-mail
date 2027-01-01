@@ -18,13 +18,14 @@ type PartOption func(*Part)
 // charset, optional description, encoding, and a function to write its content to an io.Writer.
 // It also includes a flag to mark the part as deleted.
 type Part struct {
-	contentType ContentType
-	charset     Charset
-	description string
-	encoding    Encoding
-	isDeleted   bool
-	writeFunc   func(io.Writer) (int64, error)
-	smime       bool
+	contentType       ContentType
+	contentTypeParams map[string]string
+	charset           Charset
+	description       string
+	encoding          Encoding
+	isDeleted         bool
+	writeFunc         func(io.Writer) (int64, error)
+	smime             bool
 }
 
 // GetContent executes the WriteFunc of the Part and returns the content as a byte slice.
@@ -109,12 +110,13 @@ func (p *Part) SetContent(content string) {
 
 // SetContentType overrides the ContentType of the Part.
 //
-// This function sets a new ContentType for the Part, replacing the existing one.
+// This function replaces the ContentType and clears parameters from the previous media type.
 //
 // Parameters:
 //   - contentType: The new ContentType to be set for the Part.
 func (p *Part) SetContentType(contentType ContentType) {
 	p.contentType = contentType
+	p.contentTypeParams = nil
 }
 
 // SetCharset overrides the Charset of the Part.

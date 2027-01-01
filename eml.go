@@ -432,14 +432,24 @@ ReadNextPart:
 		if !ok {
 			return fmt.Errorf("failed to get content-type from part")
 		}
-		contentType, optional := parseMultiPartHeader(multiPartContentType[0])
+		contentType, params, parseErr := mime.ParseMediaType(multiPartContentType[0])
+		charset := params["charset"]
+		if parseErr != nil {
+			// Preserve the loose parsing used for malformed headers.
+			var fallback map[string]string
+			contentType, fallback = parseMultiPartHeader(multiPartContentType[0])
+			charset = fallback["charset"]
+			params = nil
+		}
 		if strings.EqualFold(contentType, TypeMultipartRelated.String()) {
 			goto ReadNextPart
 		}
 		part := msg.newPart(ContentType(contentType))
-		if charset, ok := optional["charset"]; ok {
+		if charset != "" {
 			part.SetCharset(Charset(charset))
 		}
+		delete(params, "charset")
+		part.contentTypeParams = params
 
 		mutliPartTransferEnc, ok := multiPart.Header[HeaderContentTransferEnc.String()]
 		if !ok {
