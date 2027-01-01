@@ -289,14 +289,13 @@ func (mw *msgWriter) startMP(msg *Msg, mimeType MIMEType, boundary string) strin
 		multiPartWriter.Boundary())
 	mw.multiPartWriter[mw.depth] = multiPartWriter
 
-	// Do not write Content-Type if the header was already written as part of genHeaders.
-	if _, ok := msg.genHeader[HeaderContentType]; !ok {
-		if mw.depth == 0 {
+	if mw.depth == 0 {
+		// Do not write Content-Type if the header was already written as part of genHeaders.
+		if _, ok := msg.genHeader[HeaderContentType]; !ok {
 			mw.writeString(fmt.Sprintf("%s: %s", HeaderContentType, contentType))
 		}
-		if mw.depth > 0 {
-			mw.newPart(map[string][]string{"Content-Type": {contentType}})
-		}
+	} else {
+		mw.newPart(map[string][]string{"Content-Type": {contentType}})
 	}
 
 	mw.depth++
