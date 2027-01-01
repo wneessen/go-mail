@@ -1734,3 +1734,71 @@ func TestEMLToMsgMultipartRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+// TestEMLToMsgFromString_singlePartFile covers messages that consist of one attachment or embed only
+func TestEMLToMsgFromString_singlePartFile(t *testing.T) {
+	content := "line one\nliteral =3D and ümlaut\n"
+	tests := []struct {
+		name     string
+		filename string
+		add      func(*Msg, string) error
+		files    func(*Msg) []*File
+	}{
+		{
+			"attachment", "report.pdf",
+			func(m *Msg, name string) error { return m.AttachReader(name, strings.NewReader(content)) },
+			(*Msg).GetAttachments,
+		},
+		{
+			"plain text attachment", "data.txt",
+			func(m *Msg, name string) error { return m.AttachReader(name, strings.NewReader(content)) },
+			(*Msg).GetAttachments,
+		},
+		{
+			"quoted-printable attachment", "data.txt",
+			func(m *Msg, name string) error {
+				return m.AttachReader(name, strings.NewReader(content), WithFileEncoding(EncodingQP))
+			},
+			(*Msg).GetAttachments,
+		},
+		{
+			"embed", "logo.png",
+			func(m *Msg, name string) error { return m.EmbedReader(name, strings.NewReader(content)) },
+			(*Msg).GetEmbeds,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			message := NewMsg()
+			if err := tt.add(message, tt.filename); err != nil {
+				t.Fatalf("failed to add file: %s", err)
+			}
+			buffer := bytes.NewBuffer(nil)
+			if _, err := message.WriteTo(buffer); err != nil {
+				t.Fatalf("failed to write message: %s", err)
+			}
+
+			parsed, err := EMLToMsgFromString(buffer.String())
+			if err != nil {
+				t.Fatalf("failed to parse message: %s", err)
+			}
+			if len(parsed.GetParts()) != 0 {
+				t.Errorf("expected no body parts, got %d", len(parsed.GetParts()))
+			}
+			files := tt.files(parsed)
+			if len(files) != 1 {
+				t.Fatalf("expected 1 file, got %d", len(files))
+			}
+			if files[0].Name != tt.filename {
+				t.Errorf("expected file name %q, got %q", tt.filename, files[0].Name)
+			}
+			data := bytes.NewBuffer(nil)
+			if _, err = files[0].Writer(data); err != nil {
+				t.Fatalf("failed to read file: %s", err)
+			}
+			if got := strings.ReplaceAll(data.String(), "\r\n", "\n"); got != content {
+				t.Errorf("expected file content %q, got %q", content, got)
+			}
+		})
+	}
+}

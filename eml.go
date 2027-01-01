@@ -14,6 +14,7 @@ import (
 	"mime/multipart"
 	"mime/quotedprintable"
 	netmail "net/mail"
+	"net/textproto"
 	"os"
 	"strings"
 )
@@ -296,6 +297,19 @@ func parseEMLBodyParts(parsedMsg *netmail.Message, bodybuf *bytes.Buffer, msg *M
 		}
 	}
 
+	// A single-part message can consist of an attachment or embed only
+	if value := parsedMsg.Header.Get(HeaderContentDisposition.String()); value != "" &&
+		!strings.HasPrefix(strings.ToLower(mediatype), "multipart/") {
+		cdType, _ := parseContentDisposition(value)
+		if strings.EqualFold(cdType, "attachment") || (strings.EqualFold(cdType, "inline") &&
+			!strings.EqualFold(mediatype, TypeTextPlain.String()) &&
+			!strings.EqualFold(mediatype, TypeTextHTML.String())) {
+			delete(msg.genHeader, HeaderContentType)
+			return parseEMLAttachmentEmbed([]string{value},
+				textproto.MIMEHeader(parsedMsg.Header), bytes.NewReader(bodybuf.Bytes()), msg)
+		}
+	}
+
 	switch {
 	case strings.EqualFold(mediatype, TypeTextPlain.String()),
 		strings.EqualFold(mediatype, TypeTextHTML.String()):
@@ -416,7 +430,7 @@ ReadNextPart:
 
 		// Content-Disposition header means we have an attachment or embed
 		if contentDisposition, ok := multiPart.Header[HeaderContentDisposition.String()]; ok {
-			if err = parseEMLAttachmentEmbed(contentDisposition, multiPart, msg); err != nil {
+			if err = parseEMLAttachmentEmbed(contentDisposition, multiPart.Header, multiPart, msg); err != nil {
 				return fmt.Errorf("failed to parse attachment/embed: %w", err)
 			}
 			goto ReadNextPart
@@ -653,15 +667,18 @@ func emlAttachmentName(params map[string]string, unquote bool) string {
 // Returns:
 //   - An error if any issues occur during the parsing of attachments or embeds; otherwise,
 //     returns nil.
-func parseEMLAttachmentEmbed(contentDisposition []string, multiPart *multipart.Part, msg *Msg) error {
+func parseEMLAttachmentEmbed(contentDisposition []string, header textproto.MIMEHeader, body io.Reader, msg *Msg) error {
 	cdType, filename := parseContentDisposition(contentDisposition[0])
 
-	var dataReader io.Reader
-	dataReader = multiPart
-	contentTransferEnc, _ := parseMultiPartHeader(multiPart.Header.Get(HeaderContentTransferEnc.String()))
-	b64Decoder := base64.NewDecoder(base64.StdEncoding, multiPart)
-	if strings.EqualFold(contentTransferEnc, EncodingB64.String()) {
+	dataReader := body
+	contentTransferEnc, _ := parseMultiPartHeader(header.Get(HeaderContentTransferEnc.String()))
+	b64Decoder := base64.NewDecoder(base64.StdEncoding, body)
+	switch {
+	case strings.EqualFold(contentTransferEnc, EncodingB64.String()):
 		dataReader = b64Decoder
+	case strings.EqualFold(contentTransferEnc, EncodingQP.String()):
+		// multipart.Reader already decodes it, only single-part messages get here
+		dataReader = quotedprintable.NewReader(body)
 	}
 
 	switch strings.ToLower(cdType) {
@@ -670,7 +687,7 @@ func parseEMLAttachmentEmbed(contentDisposition []string, multiPart *multipart.P
 			return fmt.Errorf("failed to attach multipart body: %w", err)
 		}
 	case "inline":
-		if contentID, _ := parseMultiPartHeader(multiPart.Header.Get(HeaderContentID.String())); contentID != "" {
+		if contentID, _ := parseMultiPartHeader(header.Get(HeaderContentID.String())); contentID != "" {
 			if err := msg.EmbedReader(filename, dataReader, WithFileContentID(contentID)); err != nil {
 				return fmt.Errorf("failed to embed multipart body: %w", err)
 			}
