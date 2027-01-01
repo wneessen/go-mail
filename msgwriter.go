@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"mime/multipart"
 	"mime/quotedprintable"
@@ -469,6 +470,10 @@ func (mw *msgWriter) writePart(part *Part, charset Charset) {
 	contentType := fmt.Sprintf("%s; charset=%s", part.contentType, partCharset)
 	if part.smime {
 		contentType = part.contentType.String()
+	} else if len(part.contentTypeParams) != 0 {
+		params := maps.Clone(part.contentTypeParams)
+		params["charset"] = partCharset.String()
+		contentType = mime.FormatMediaType(part.contentType.String(), params)
 	}
 	contentTransferEnc := part.encoding.String()
 
