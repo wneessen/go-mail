@@ -414,8 +414,10 @@ ReadNextPart:
 			}
 		}
 
-		// Content-Disposition header means we have an attachment or embed
-		if contentDisposition, ok := multiPart.Header[HeaderContentDisposition.String()]; ok {
+		// Content-Disposition header means we have an attachment or embed, unless it only
+		// marks a part of the message body as inline
+		if contentDisposition, ok := multiPart.Header[HeaderContentDisposition.String()]; ok &&
+			!isInlineEMLBody(multiPart, msg) {
 			if err = parseEMLAttachmentEmbed(contentDisposition, multiPart, msg); err != nil {
 				return fmt.Errorf("failed to parse attachment/embed: %w", err)
 			}
@@ -478,6 +480,46 @@ ReadNextPart:
 		return fmt.Errorf("failed to read multipart: %w", err)
 	}
 	return nil
+}
+
+// isInlineEMLBody reports whether a part with a Content-Disposition header belongs to the
+// message body. Some mail clients mark their body parts as "inline", which RFC 2183
+// section 2.1 defines as content to be displayed along with the message. Such a part is
+// text without a file name and is either the first body part of the message or the HTML
+// alternative in a multipart/alternative message. Any further inline text, like a mailing
+// list footer, is left to the embed handling.
+//
+// Parameters:
+//   - multiPart: A pointer to the multipart.Part to be checked.
+//   - msg: A pointer to the Msg object holding the body parts parsed so far.
+//
+// Returns:
+//   - True if the part is to be parsed as a body part instead of as an embed.
+func isInlineEMLBody(multiPart *multipart.Part, msg *Msg) bool {
+	disposition, params, err := mime.ParseMediaType(multiPart.Header.Get(HeaderContentDisposition.String()))
+	if err != nil || disposition != "inline" || params["filename"] != "" {
+		return false
+	}
+	mediatype, typeParams, err := mime.ParseMediaType(multiPart.Header.Get(HeaderContentType.String()))
+	if err != nil || typeParams["name"] != "" {
+		return false
+	}
+	switch mediatype {
+	case TypeTextPlain.String():
+		return len(msg.parts) == 0
+	case TypeTextHTML.String():
+		if len(msg.parts) > 0 && msg.multiPartBoundary[MIMEAlternative] == "" {
+			return false
+		}
+		for _, part := range msg.parts {
+			if strings.EqualFold(string(part.contentType), mediatype) {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
 }
 
 // parseEMLEncoding parses and determines the encoding of the message.
