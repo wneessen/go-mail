@@ -3210,17 +3210,13 @@ func fileFromReader(name string, reader io.Reader) (*File, error) {
 	if err != nil {
 		return &File{}, err
 	}
-	byteReader := bytes.NewReader(d)
 	return &File{
 		Name:   name,
 		Header: make(map[string][]string),
 		Writer: func(writer io.Writer) (int64, error) {
-			readBytes, copyErr := io.Copy(writer, byteReader)
-			if copyErr != nil {
-				return readBytes, copyErr
-			}
-			_, copyErr = byteReader.Seek(0, io.SeekStart)
-			return readBytes, copyErr
+			// A new reader for each call, so that a failed write does not
+			// leave the next one with only the rest of the data.
+			return io.Copy(writer, bytes.NewReader(d))
 		},
 	}, nil
 }
@@ -3246,11 +3242,13 @@ func fileFromReadSeeker(name string, reader io.ReadSeeker) *File {
 		Header: make(map[string][]string),
 		Writer: func(writer io.Writer) (int64, error) {
 			readBytes, err := io.Copy(writer, reader)
+			// Rewind after a failed write as well, or the next one would send
+			// only the rest of the data.
+			_, seekErr := reader.Seek(0, io.SeekStart)
 			if err != nil {
 				return readBytes, err
 			}
-			_, err = reader.Seek(0, io.SeekStart)
-			return readBytes, err
+			return readBytes, seekErr
 		},
 	}
 }

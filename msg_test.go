@@ -6357,6 +6357,27 @@ func TestMsg_AttachReader(t *testing.T) {
 			t.Error("writer func expected to fail, but didn't")
 		}
 	})
+	t.Run("AttachReader is complete after a failed write", func(t *testing.T) {
+		teststring := "This is a test attachment"
+		message := NewMsg()
+		if err := message.AttachReader("attachment.txt", strings.NewReader(teststring)); err != nil {
+			t.Fatalf("failed to attach reader: %s", err)
+		}
+		attachments := message.GetAttachments()
+		if len(attachments) != 1 {
+			t.Fatalf("failed to get attachments, expected 1, got: %d", len(attachments))
+		}
+		if _, err := attachments[0].Writer(partialWriter{}); err == nil {
+			t.Fatal("writer func expected to fail, but didn't")
+		}
+		messageBuf := bytes.NewBuffer(nil)
+		if _, err := attachments[0].Writer(messageBuf); err != nil {
+			t.Fatalf("writer func failed: %s", err)
+		}
+		if messageBuf.String() != teststring {
+			t.Errorf("expected attachment to be %q, got: %q", teststring, messageBuf.String())
+		}
+	})
 	// Tests the Msg.AttachReader methods with consecutive calls to Msg.WriteTo to make sure
 	// the attachments are not lost.
 	// https://github.com/wneessen/go-mail/issues/110
@@ -6450,6 +6471,25 @@ func TestMsg_AttachReadSeeker(t *testing.T) {
 		_, err = attachments[0].Writer(failReadWriteSeekCloser{})
 		if err == nil {
 			t.Error("writer func expected to fail, but didn't")
+		}
+	})
+	t.Run("AttachReadSeeker is complete after a failed write", func(t *testing.T) {
+		teststring := "This is a test attachment"
+		message := NewMsg()
+		message.AttachReadSeeker("attachment.txt", strings.NewReader(teststring))
+		attachments := message.GetAttachments()
+		if len(attachments) != 1 {
+			t.Fatalf("failed to get attachments, expected 1, got: %d", len(attachments))
+		}
+		if _, err := attachments[0].Writer(partialWriter{}); err == nil {
+			t.Fatal("writer func expected to fail, but didn't")
+		}
+		messageBuf := bytes.NewBuffer(nil)
+		if _, err := attachments[0].Writer(messageBuf); err != nil {
+			t.Fatalf("writer func failed: %s", err)
+		}
+		if messageBuf.String() != teststring {
+			t.Errorf("expected attachment to be %q, got: %q", teststring, messageBuf.String())
 		}
 	})
 	// Tests the Msg.AttachReadSeeker methods with consecutive calls to Msg.WriteTo to make sure
@@ -9702,6 +9742,14 @@ func (failReadWriteSeekCloser) Read([]byte) (int, error) {
 // Seek satisfies the io.Seeker interface for the failReadWriteSeekCloser type
 func (failReadWriteSeekCloser) Seek(int64, int) (int64, error) {
 	return 0, errors.New("intentional seek failure")
+}
+
+// partialWriter accepts half of the data it is given and then fails
+type partialWriter struct{}
+
+// Write satisfies the io.Writer interface for the partialWriter type
+func (partialWriter) Write(p []byte) (int, error) {
+	return len(p) / 2, errors.New("intentional write failure")
 }
 
 // Close satisfies the io.Closer interface for the failReadWriteSeekCloser type
